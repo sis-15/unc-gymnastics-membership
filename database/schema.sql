@@ -238,3 +238,17 @@ GRANT SELECT ON public.current_term_memberships TO authenticated;
 
 -- Ensure inserts work if any table uses a sequence
 GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO authenticated;
+
+GRANT USAGE ON SCHEMA public TO service_role;
+
+GRANT SELECT, INSERT, UPDATE, DELETE ON
+  public.members,
+  public.terms,
+  public.term_memberships,
+  public.settings,
+  public.import_logs,
+  public.unmatched_payments
+TO service_role;
+
+GRANT SELECT ON public.current_term_memberships TO service_role;
+GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO service_role;
