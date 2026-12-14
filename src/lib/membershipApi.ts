@@ -13,6 +13,7 @@ import type {
   CurrentTermMembership,
   DuesStatus,
   ImportLog,
+  UnmatchedPayment,
 } from '../types/database';
 import { requireSupabase, supabase } from './supabase';
 
@@ -22,6 +23,14 @@ export interface DashboardData {
   settings: AppSettings;
   members: CurrentTermMembership[];
   lastImport: ImportLog | null;
+  unmatchedPayments: UnmatchedPayment[];
+}
+
+export interface DueFlowSyncSummary {
+  processed: number;
+  matched: number;
+  unmatched: number;
+  skipped: number;
 }
 
 export interface DseImportSummary {
@@ -60,27 +69,35 @@ export async function fetchPublicDuesRequired(): Promise<boolean> {
 export async function fetchDashboardData(): Promise<DashboardData> {
   const supabase = requireSupabase();
 
-  const [settingsRes, membersRes, importLogRes] = await Promise.all([
-    supabase
-      .from('settings')
-      .select('id, active_term_id, dues_required')
-      .eq('id', 1)
-      .single(),
-    supabase
-      .from('current_term_memberships')
-      .select(
-        'id, unc_email, name, payment_emails, member_created_at, term_id, dse_status, dues_status, plan_type, amount_paid, last_dse_sync, dues_required, is_active',
-      )
-      .order('name', { ascending: true }),
-    supabase
-      .from('import_logs')
-      .select(
-        'id, imported_by, created_at, records_processed, new_members, updated_members, status_changes',
-      )
-      .order('created_at', { ascending: false })
-      .limit(1)
-      .maybeSingle(),
-  ]);
+  const [settingsRes, membersRes, importLogRes, unmatchedRes] =
+    await Promise.all([
+      supabase
+        .from('settings')
+        .select('id, active_term_id, dues_required')
+        .eq('id', 1)
+        .single(),
+      supabase
+        .from('current_term_memberships')
+        .select(
+          'id, unc_email, name, payment_emails, member_created_at, term_id, dse_status, dues_status, plan_type, amount_paid, last_dse_sync, dues_required, is_active',
+        )
+        .order('name', { ascending: true }),
+      supabase
+        .from('import_logs')
+        .select(
+          'id, imported_by, created_at, records_processed, new_members, updated_members, status_changes',
+        )
+        .order('created_at', { ascending: false })
+        .limit(1)
+        .maybeSingle(),
+      supabase
+        .from('unmatched_payments')
+        .select(
+          'id, dueflow_payment_id, payer_email, amount_paid, plan_type, paid_at, resolved_member_email, created_at',
+        )
+        .is('resolved_member_email', null)
+        .order('paid_at', { ascending: false }),
+    ]);
 
   if (settingsRes.error) {
     throw new Error(`Failed to load settings: ${settingsRes.error.message}`);
@@ -91,11 +108,17 @@ export async function fetchDashboardData(): Promise<DashboardData> {
   if (importLogRes.error) {
     throw new Error(`Failed to load import logs: ${importLogRes.error.message}`);
   }
+  if (unmatchedRes.error) {
+    throw new Error(
+      `Failed to load unmatched payments: ${unmatchedRes.error.message}`,
+    );
+  }
 
   return {
     settings: settingsRes.data as AppSettings,
     members: (membersRes.data ?? []) as CurrentTermMembership[],
     lastImport: (importLogRes.data as ImportLog | null) ?? null,
+    unmatchedPayments: (unmatchedRes.data ?? []) as UnmatchedPayment[],
   };
 }
 
@@ -273,4 +296,103 @@ export async function importDseRoster(
     missingFromImport: diff.missingFromImport,
     warnings: parseResult.warnings,
   };
+}
+
+export async function invokeDueFlowSync(): Promise<DueFlowSyncSummary> {
+  const supabase = requireSupabase();
+  const { data, error } =
+    await supabase.functions.invoke<DueFlowSyncSummary>('sync-dueflow');
+
+  if (error) {
+    let detail = error.message;
+    const context = (error as { context?: Response }).context;
+    if (context && typeof context.json === 'function') {
+      try {
+        const body = (await context.json()) as { error?: string };
+        if (body?.error) {
+          detail = body.error;
+        }
+      } catch {
+        // Ignore non-JSON error body
+      }
+    }
+
+    throw new Error(
+      `DueFlow sync failed (${detail}). Make sure the sync-dueflow Edge Function is deployed and DUEFLOW_API_TOKEN is set.`,
+    );
+  }
+
+  if (!data) {
+    throw new Error('DueFlow sync returned an empty response.');
+  }
+
+  return data;
+}
+
+export async function resolveUnmatchedPayment(
+  payment: UnmatchedPayment,
+  member: CurrentTermMembership,
+  activeTermId: string,
+): Promise<void> {
+  const supabase = requireSupabase();
+  const normalizedPayerEmail = payment.payer_email.trim().toLowerCase();
+
+  // 1. Append payer_email to members.payment_emails if not already linked
+  if (
+    normalizedPayerEmail &&
+    normalizedPayerEmail !== member.unc_email.trim().toLowerCase() &&
+    !member.payment_emails.includes(normalizedPayerEmail)
+  ) {
+    const { error: memberError } = await supabase
+      .from('members')
+      .update({
+        payment_emails: [...member.payment_emails, normalizedPayerEmail],
+      })
+      .eq('unc_email', member.unc_email);
+
+    if (memberError) {
+      throw new Error(
+        `Failed to link payment email to member: ${memberError.message}`,
+      );
+    }
+  }
+
+  // 2. Mark member's current term dues as paid
+  const membershipUpdate: {
+    dues_status: 'paid';
+    plan_type?: 'semester' | 'annual';
+    amount_paid?: number;
+  } = {
+    dues_status: 'paid',
+  };
+  if (payment.plan_type) {
+    membershipUpdate.plan_type = payment.plan_type;
+  }
+  if (payment.amount_paid !== null) {
+    membershipUpdate.amount_paid = payment.amount_paid;
+  }
+
+  const { error: membershipError } = await supabase
+    .from('term_memberships')
+    .update(membershipUpdate)
+    .eq('unc_email', member.unc_email)
+    .eq('term_id', activeTermId);
+
+  if (membershipError) {
+    throw new Error(
+      `Failed to update member dues status: ${membershipError.message}`,
+    );
+  }
+
+  // 3. Mark unmatched payment as resolved
+  const { error: resolveError } = await supabase
+    .from('unmatched_payments')
+    .update({ resolved_member_email: member.unc_email })
+    .eq('id', payment.id);
+
+  if (resolveError) {
+    throw new Error(
+      `Failed to mark payment resolved: ${resolveError.message}`,
+    );
+  }
 }

@@ -908,3 +908,48 @@ code {
     width: 100%;
   }
 }
+
+
+.alert-success {
+  background: var(--success-bg);
+  color: var(--success-text);
+  border: 1px solid #bbf7d0;
+}
+
+.alert-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+/* Unmatched DueFlow Payments */
+.unmatched-section {
+  margin-bottom: 20px;
+  padding: 16px;
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.unmatched-header {
+  margin-bottom: 12px;
+}
+
+.unmatched-header h3 {
+  font-size: 16px;
+  color: var(--navy);
+  margin-bottom: 4px;
+}
+
+.link-payment-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.member-link-select {
+  max-width: 260px;
+}

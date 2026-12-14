@@ -35,6 +35,23 @@ See [SPEC.md](./SPEC.md) for full architecture, schema, and build phases.
 - **No Frontend Secrets:** Never place the DueFlow Bearer token (`DUEFLOW_API_TOKEN`) or Supabase `service_role` key in Vite environment variables or frontend code.
 - **No Hard Deletes on Sync:** Members missing from a DSE paste are marked `not_present` for officer review rather than deleted.
 
+## Deploying the DueFlow Edge Function
+
+The `sync-dueflow` Edge Function runs server-side in Supabase Deno and keeps the DueFlow API token out of the browser bundle.
+
+1. Link your local repository to your Supabase project (one time):
+   ```bash
+   supabase link --project-ref <your-project-ref>
+   ```
+2. Set the DueFlow API token as an Edge Function secret:
+   ```bash
+   supabase secrets set DUEFLOW_API_TOKEN=<your-dueflow-api-token>
+   ```
+3. Deploy the function:
+   ```bash
+   supabase functions deploy sync-dueflow
+   ```
+
 ## Future Officer Handoff
 
 When transitioning club officers each year or semester, complete the following handoff checklist:

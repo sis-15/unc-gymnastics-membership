@@ -7,16 +7,24 @@ import {
   addMemberPaymentEmail,
   fetchDashboardData,
   importDseRoster,
+  invokeDueFlowSync,
   removeMemberPaymentEmail,
+  resolveUnmatchedPayment,
   updateDuesRequired,
   updateMemberDuesStatus,
   type DashboardData,
   type DseImportSummary,
+  type DueFlowSyncSummary,
 } from '../lib/membershipApi';
 import { requireSupabase } from '../lib/supabase';
-import type { DuesStatus } from '../types/database';
+import type {
+  CurrentTermMembership,
+  DuesStatus,
+  UnmatchedPayment,
+} from '../types/database';
 import { DseImportPanel } from './DseImportPanel';
 import { MembersTable } from './MembersTable';
+import { UnmatchedPaymentsPanel } from './UnmatchedPaymentsPanel';
 
 interface OfficerDashboardProps {
   officerEmail: string;
@@ -49,6 +57,9 @@ export function OfficerDashboard({
   const [data, setData] = useState<DashboardData | null>(null);
   const [loading, setLoading] = useState(true);
   const [togglingDues, setTogglingDues] = useState(false);
+  const [syncingDueFlow, setSyncingDueFlow] = useState(false);
+  const [dueFlowSummary, setDueFlowSummary] =
+    useState<DueFlowSyncSummary | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<RosterTab>('exceptions');
   const [searchQuery, setSearchQuery] = useState('');
@@ -184,6 +195,34 @@ export function OfficerDashboard({
     await loadData();
   }
 
+  async function handleSyncDueFlow() {
+    setSyncingDueFlow(true);
+    setErrorMessage(null);
+    setDueFlowSummary(null);
+    try {
+      const summaryResult = await invokeDueFlowSync();
+      setDueFlowSummary(summaryResult);
+      await loadData();
+    } catch (err) {
+      setErrorMessage(
+        err instanceof Error ? err.message : 'Failed to sync DueFlow.',
+      );
+    } finally {
+      setSyncingDueFlow(false);
+    }
+  }
+
+  async function handleLinkUnmatchedPayment(
+    payment: UnmatchedPayment,
+    member: CurrentTermMembership,
+  ) {
+    if (!data) {
+      return;
+    }
+    await resolveUnmatchedPayment(payment, member, data.settings.active_term_id);
+    await loadData();
+  }
+
   async function handleSignOut() {
     const supabase = requireSupabase();
     await supabase.auth.signOut();
@@ -198,6 +237,8 @@ export function OfficerDashboard({
   }
 
   const duesRequired = data?.settings.dues_required ?? false;
+  const unmatchedPayments = data?.unmatchedPayments ?? [];
+  const totalExceptions = exceptionMembers.length + unmatchedPayments.length;
 
   return (
     <div className="dashboard-shell">
@@ -228,6 +269,15 @@ export function OfficerDashboard({
 
           <button
             type="button"
+            className="btn btn-primary"
+            disabled={syncingDueFlow || !data}
+            onClick={handleSyncDueFlow}
+          >
+            {syncingDueFlow ? 'Syncing DueFlow…' : 'Sync DueFlow'}
+          </button>
+
+          <button
+            type="button"
             className="btn btn-secondary"
             onClick={onNavigateHome}
           >
@@ -248,6 +298,26 @@ export function OfficerDashboard({
       {errorMessage && (
         <div className="alert alert-error" role="alert">
           {errorMessage}
+        </div>
+      )}
+
+      {dueFlowSummary && (
+        <div className="alert alert-success" role="status">
+          <div className="alert-row">
+            <span>
+              <strong>DueFlow sync complete:</strong> Processed{' '}
+              {dueFlowSummary.processed} · Matched {dueFlowSummary.matched} ·
+              Unmatched {dueFlowSummary.unmatched} · Skipped{' '}
+              {dueFlowSummary.skipped}
+            </span>
+            <button
+              type="button"
+              className="btn-link btn-small-link"
+              onClick={() => setDueFlowSummary(null)}
+            >
+              Dismiss
+            </button>
+          </div>
         </div>
       )}
 
@@ -302,7 +372,7 @@ export function OfficerDashboard({
               className={`tab-btn ${activeTab === 'exceptions' ? 'is-active' : ''}`}
               onClick={() => setActiveTab('exceptions')}
             >
-              Exceptions ({exceptionMembers.length})
+              Exceptions ({totalExceptions})
             </button>
             <button
               type="button"
@@ -328,14 +398,25 @@ export function OfficerDashboard({
         </div>
 
         {activeTab === 'exceptions' ? (
-          <MembersTable
-            members={exceptionMembers}
-            mode="exceptions"
-            emptyMessage="No exceptions! Every member in the current term meets active eligibility."
-            onUpdateDuesStatus={handleUpdateDuesStatus}
-            onAddPaymentEmail={handleAddPaymentEmail}
-            onRemovePaymentEmail={handleRemovePaymentEmail}
-          />
+          <>
+            <UnmatchedPaymentsPanel
+              payments={unmatchedPayments}
+              members={data?.members ?? []}
+              onLinkToMember={handleLinkUnmatchedPayment}
+            />
+            <MembersTable
+              members={exceptionMembers}
+              mode="exceptions"
+              emptyMessage={
+                unmatchedPayments.length > 0
+                  ? 'No member compliance/dues exceptions in the current term.'
+                  : 'No exceptions! Every member in the current term meets active eligibility.'
+              }
+              onUpdateDuesStatus={handleUpdateDuesStatus}
+              onAddPaymentEmail={handleAddPaymentEmail}
+              onRemovePaymentEmail={handleRemovePaymentEmail}
+            />
+          </>
         ) : (
           <MembersTable
             members={filteredAllMembers}
