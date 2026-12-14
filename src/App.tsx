@@ -1,8 +1,8 @@
 import type { Session } from '@supabase/supabase-js';
 import { useCallback, useEffect, useState } from 'react';
+import { MemberLandingPage } from './components/MemberLandingPage';
 import { OfficerDashboard } from './components/OfficerDashboard';
 import { OfficerLogin } from './components/OfficerLogin';
-import { PublicPlaceholder } from './components/PublicPlaceholder';
 import { isSupabaseConfigured, supabase } from './lib/supabase';
 
 function normalizePath(pathname: string): string {
@@ -112,7 +112,7 @@ export function App() {
     );
   }
 
-  return <PublicPlaceholder onNavigateAdmin={() => navigate('/admin')} />;
+  return <MemberLandingPage onNavigateAdmin={() => navigate('/admin')} />;
 }
 
 export default App;
