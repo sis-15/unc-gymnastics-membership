@@ -217,3 +217,24 @@ CREATE POLICY "Anon users can read settings"
   FOR SELECT
   TO anon
   USING (true);
+
+-- Allow anon and authenticated roles to use the public schema
+GRANT USAGE ON SCHEMA public TO anon, authenticated;
+
+-- Public member page only needs SELECT on settings
+GRANT SELECT ON public.settings TO anon;
+
+-- Officers (authenticated) need full read/write on all 6 tables + the view
+GRANT SELECT, INSERT, UPDATE, DELETE ON
+  public.members,
+  public.terms,
+  public.term_memberships,
+  public.settings,
+  public.import_logs,
+  public.unmatched_payments
+TO authenticated;
+
+GRANT SELECT ON public.current_term_memberships TO authenticated;
+
+-- Ensure inserts work if any table uses a sequence
+GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO authenticated;

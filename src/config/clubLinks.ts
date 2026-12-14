@@ -14,8 +14,9 @@ interface ClubLinksEnv {
 
 const DEFAULT_CLUB_LINKS: ClubLinksConfig = {
   // Update these defaults (or set VITE_* overrides in Cloudflare Pages / .env.local)
-  dseUrl: 'https://unc.dserec.com',
-  dueflowUrl: 'https://dueflow.co',
+  dseUrl: 'https://unc.dserec.com/online/clubsports/club/15/registration',
+  dueflowUrl:
+    'https://club-gymnastics-at-unc-ch-1.shop.dueflow.co/shop/uX0D4zrysZCi1Y8VsWFlJ',
   teamReachUrl: 'https://www.teamreach.com/',
   teamReachCode: 'UNC-GYM-CODE',
 };
