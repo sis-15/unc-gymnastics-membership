@@ -1,0 +1,45 @@
+export type DuesStatus = 'unpaid' | 'paid' | 'exempt';
+export type PlanType = 'semester' | 'annual';
+
+export interface AppSettings {
+  id: number;
+  active_term_id: string;
+  dues_required: boolean;
+}
+
+export interface CurrentTermMembership {
+  id: string;
+  unc_email: string;
+  name: string;
+  payment_emails: string[];
+  member_created_at: string;
+  term_id: string;
+  dse_status: string;
+  dues_status: DuesStatus;
+  plan_type: PlanType | null;
+  amount_paid: number | null;
+  last_dse_sync: string | null;
+  dues_required: boolean;
+  is_active: boolean;
+}
+
+export interface ImportLog {
+  id: string;
+  imported_by: string | null;
+  created_at: string;
+  records_processed: number;
+  new_members: number;
+  updated_members: number;
+  status_changes: number;
+}
+
+export interface UnmatchedPayment {
+  id: string;
+  dueflow_payment_id: string;
+  payer_email: string;
+  amount_paid: number | null;
+  plan_type: PlanType | null;
+  paid_at: string;
+  resolved_member_email: string | null;
+  created_at: string;
+}

@@ -1,0 +1,356 @@
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  computeDashboardSummary,
+  filterMembers,
+} from '../lib/dashboardMetrics';
+import {
+  addMemberPaymentEmail,
+  fetchDashboardData,
+  importDseRoster,
+  removeMemberPaymentEmail,
+  updateDuesRequired,
+  updateMemberDuesStatus,
+  type DashboardData,
+  type DseImportSummary,
+} from '../lib/membershipApi';
+import { requireSupabase } from '../lib/supabase';
+import type { DuesStatus } from '../types/database';
+import { DseImportPanel } from './DseImportPanel';
+import { MembersTable } from './MembersTable';
+
+interface OfficerDashboardProps {
+  officerEmail: string;
+  onNavigateHome: () => void;
+}
+
+type RosterTab = 'exceptions' | 'all';
+
+function formatTimestamp(iso: string | null): string {
+  if (!iso) {
+    return 'Never';
+  }
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) {
+    return 'Unknown';
+  }
+  return date.toLocaleString(undefined, {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
+  });
+}
+
+export function OfficerDashboard({
+  officerEmail,
+  onNavigateHome,
+}: OfficerDashboardProps) {
+  const [data, setData] = useState<DashboardData | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [togglingDues, setTogglingDues] = useState(false);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [activeTab, setActiveTab] = useState<RosterTab>('exceptions');
+  const [searchQuery, setSearchQuery] = useState('');
+
+  const loadData = useCallback(async () => {
+    setErrorMessage(null);
+    try {
+      const next = await fetchDashboardData();
+      setData(next);
+    } catch (err) {
+      setErrorMessage(
+        err instanceof Error ? err.message : 'Failed to load dashboard data.',
+      );
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    let mounted = true;
+
+    void fetchDashboardData()
+      .then((next) => {
+        if (mounted) {
+          setData(next);
+          setErrorMessage(null);
+        }
+      })
+      .catch((err: unknown) => {
+        if (mounted) {
+          setErrorMessage(
+            err instanceof Error
+              ? err.message
+              : 'Failed to load dashboard data.',
+          );
+        }
+      })
+      .finally(() => {
+        if (mounted) {
+          setLoading(false);
+        }
+      });
+
+    return () => {
+      mounted = false;
+    };
+  }, []);
+
+  const summary = useMemo(
+    () => computeDashboardSummary(data?.members ?? []),
+    [data?.members],
+  );
+
+  const exceptionMembers = useMemo(
+    () => (data?.members ?? []).filter((member) => !member.is_active),
+    [data?.members],
+  );
+
+  const filteredAllMembers = useMemo(
+    () => filterMembers(data?.members ?? [], searchQuery),
+    [data?.members, searchQuery],
+  );
+
+  async function handleToggleDuesRequired() {
+    if (!data) {
+      return;
+    }
+    setTogglingDues(true);
+    setErrorMessage(null);
+    try {
+      await updateDuesRequired(!data.settings.dues_required);
+      await loadData();
+    } catch (err) {
+      setErrorMessage(
+        err instanceof Error
+          ? err.message
+          : 'Failed to update dues_required setting.',
+      );
+    } finally {
+      setTogglingDues(false);
+    }
+  }
+
+  async function handleImport(rawInput: string): Promise<DseImportSummary> {
+    if (!data) {
+      throw new Error('Dashboard settings have not loaded yet.');
+    }
+    const result = await importDseRoster(
+      rawInput,
+      data.settings.active_term_id,
+      data.members,
+    );
+    if (result.applied) {
+      await loadData();
+    }
+    return result;
+  }
+
+  async function handleUpdateDuesStatus(
+    uncEmail: string,
+    duesStatus: DuesStatus,
+  ) {
+    if (!data) {
+      return;
+    }
+    await updateMemberDuesStatus(
+      uncEmail,
+      data.settings.active_term_id,
+      duesStatus,
+    );
+    await loadData();
+  }
+
+  async function handleAddPaymentEmail(
+    uncEmail: string,
+    currentPaymentEmails: string[],
+    newEmail: string,
+  ) {
+    await addMemberPaymentEmail(uncEmail, currentPaymentEmails, newEmail);
+    await loadData();
+  }
+
+  async function handleRemovePaymentEmail(
+    uncEmail: string,
+    currentPaymentEmails: string[],
+    emailToRemove: string,
+  ) {
+    await removeMemberPaymentEmail(
+      uncEmail,
+      currentPaymentEmails,
+      emailToRemove,
+    );
+    await loadData();
+  }
+
+  async function handleSignOut() {
+    const supabase = requireSupabase();
+    await supabase.auth.signOut();
+  }
+
+  if (loading && !data) {
+    return (
+      <main className="dashboard-shell">
+        <p className="loading-state">Loading officer dashboard…</p>
+      </main>
+    );
+  }
+
+  const duesRequired = data?.settings.dues_required ?? false;
+
+  return (
+    <div className="dashboard-shell">
+      <header className="topbar">
+        <div className="topbar-left">
+          <span className="eyebrow">UNC Club Gymnastics</span>
+          <div className="title-row">
+            <h1>Officer Dashboard</h1>
+            {data?.settings.active_term_id && (
+              <span className="term-pill">{data.settings.active_term_id}</span>
+            )}
+          </div>
+        </div>
+
+        <div className="topbar-actions">
+          <label className="toggle-control">
+            <input
+              type="checkbox"
+              checked={duesRequired}
+              disabled={togglingDues || !data}
+              onChange={handleToggleDuesRequired}
+            />
+            <span className="toggle-track" aria-hidden="true" />
+            <span className="toggle-label">
+              {duesRequired ? 'Dues Required' : 'Open Gym (Dues Optional)'}
+            </span>
+          </label>
+
+          <button
+            type="button"
+            className="btn btn-secondary"
+            onClick={onNavigateHome}
+          >
+            Member Page
+          </button>
+
+          <button
+            type="button"
+            className="btn btn-secondary"
+            onClick={handleSignOut}
+            title={`Signed in as ${officerEmail}`}
+          >
+            Sign Out
+          </button>
+        </div>
+      </header>
+
+      {errorMessage && (
+        <div className="alert alert-error" role="alert">
+          {errorMessage}
+        </div>
+      )}
+
+      <section className="cards-grid" aria-label="Membership summary">
+        <article className="summary-card card-active">
+          <span className="card-label">Active Members</span>
+          <strong className="card-value">{summary.activeMembers}</strong>
+          <span className="card-sub">
+            of {summary.totalMembers} total in term
+          </span>
+        </article>
+
+        <article className="summary-card">
+          <span className="card-label">DSE Incomplete</span>
+          <strong className="card-value">{summary.dseIncomplete}</strong>
+          <span className="card-sub">not yet Approved-Active</span>
+        </article>
+
+        <article className="summary-card">
+          <span className="card-label">Dues Unpaid</span>
+          <strong className="card-value">{summary.duesUnpaid}</strong>
+          <span className="card-sub">
+            {duesRequired ? 'required for active status' : 'optional (open gym)'}
+          </span>
+        </article>
+
+        <article className="summary-card">
+          <span className="card-label">Last DSE Sync</span>
+          <strong className="card-value card-value-sm">
+            {formatTimestamp(data?.lastImport?.created_at ?? null)}
+          </strong>
+          <span className="card-sub">
+            {data?.lastImport
+              ? `${data.lastImport.records_processed} records processed`
+              : 'No imports recorded yet'}
+          </span>
+        </article>
+      </section>
+
+      <DseImportPanel
+        activeTermId={data?.settings.active_term_id ?? ''}
+        onImport={handleImport}
+      />
+
+      <section className="panel">
+        <div className="roster-toolbar">
+          <div className="tabs" role="tablist" aria-label="Roster views">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'exceptions'}
+              className={`tab-btn ${activeTab === 'exceptions' ? 'is-active' : ''}`}
+              onClick={() => setActiveTab('exceptions')}
+            >
+              Exceptions ({exceptionMembers.length})
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'all'}
+              className={`tab-btn ${activeTab === 'all' ? 'is-active' : ''}`}
+              onClick={() => setActiveTab('all')}
+            >
+              All Members ({summary.totalMembers})
+            </button>
+          </div>
+
+          {activeTab === 'all' && (
+            <input
+              type="search"
+              className="search-input"
+              value={searchQuery}
+              onChange={(event) => setSearchQuery(event.target.value)}
+              placeholder="Search by name, UNC email, or payment email…"
+              aria-label="Search members"
+            />
+          )}
+        </div>
+
+        {activeTab === 'exceptions' ? (
+          <MembersTable
+            members={exceptionMembers}
+            mode="exceptions"
+            emptyMessage="No exceptions! Every member in the current term meets active eligibility."
+            onUpdateDuesStatus={handleUpdateDuesStatus}
+            onAddPaymentEmail={handleAddPaymentEmail}
+            onRemovePaymentEmail={handleRemovePaymentEmail}
+          />
+        ) : (
+          <MembersTable
+            members={filteredAllMembers}
+            mode="all"
+            emptyMessage={
+              searchQuery.trim()
+                ? 'No members match your search.'
+                : 'No members in this term yet. Paste a DSE roster above to begin.'
+            }
+            onUpdateDuesStatus={handleUpdateDuesStatus}
+            onAddPaymentEmail={handleAddPaymentEmail}
+            onRemovePaymentEmail={handleRemovePaymentEmail}
+          />
+        )}
+      </section>
+    </div>
+  );
+}
