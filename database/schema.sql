@@ -1,0 +1,219 @@
+-- UNC Club Gymnastics — Membership Management System
+-- Phase 2: Database Schema, Computed Eligibility View, Seed Data & RLS Policies
+-- Target: PostgreSQL / Supabase
+
+-- ============================================================================
+-- 1. TABLES
+-- ============================================================================
+
+-- Core member directory (Minimal PII only: unc_email, name, payment_emails)
+CREATE TABLE IF NOT EXISTS public.members (
+  unc_email TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  payment_emails TEXT[] NOT NULL DEFAULT '{}',
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  CONSTRAINT members_unc_email_normalized CHECK (
+    unc_email = lower(btrim(unc_email)) AND unc_email <> ''
+  ),
+  CONSTRAINT members_name_nonempty CHECK (btrim(name) <> '')
+);
+
+-- Academic terms (e.g., '2026-FALL', '2027-SPRING')
+CREATE TABLE IF NOT EXISTS public.terms (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  is_active BOOLEAN NOT NULL DEFAULT false,
+  CONSTRAINT terms_id_nonempty CHECK (btrim(id) <> ''),
+  CONSTRAINT terms_name_nonempty CHECK (btrim(name) <> '')
+);
+
+-- Per-term DSE compliance and club dues state for each member
+CREATE TABLE IF NOT EXISTS public.term_memberships (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  unc_email TEXT NOT NULL REFERENCES public.members (unc_email) ON DELETE RESTRICT ON UPDATE CASCADE,
+  term_id TEXT NOT NULL REFERENCES public.terms (id) ON DELETE RESTRICT ON UPDATE CASCADE,
+  dse_status TEXT NOT NULL DEFAULT 'not_present',
+  dues_status TEXT NOT NULL DEFAULT 'unpaid',
+  plan_type TEXT,
+  amount_paid NUMERIC(10, 2),
+  last_dse_sync TIMESTAMPTZ,
+  CONSTRAINT term_memberships_unique_member_term UNIQUE (unc_email, term_id),
+  CONSTRAINT term_memberships_dues_status_check CHECK (
+    dues_status IN ('unpaid', 'paid', 'exempt')
+  ),
+  CONSTRAINT term_memberships_plan_type_check CHECK (
+    plan_type IS NULL OR plan_type IN ('semester', 'annual')
+  ),
+  CONSTRAINT term_memberships_amount_paid_check CHECK (
+    amount_paid IS NULL OR amount_paid >= 0
+  )
+);
+
+-- Single-row global application settings (id = 1 enforced)
+CREATE TABLE IF NOT EXISTS public.settings (
+  id INT PRIMARY KEY DEFAULT 1,
+  active_term_id TEXT NOT NULL REFERENCES public.terms (id) ON DELETE RESTRICT ON UPDATE CASCADE,
+  dues_required BOOLEAN NOT NULL DEFAULT false,
+  CONSTRAINT settings_single_row CHECK (id = 1)
+);
+
+-- Audit log for DSE copy/paste imports
+CREATE TABLE IF NOT EXISTS public.import_logs (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  imported_by UUID DEFAULT auth.uid(),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  records_processed INT NOT NULL DEFAULT 0 CHECK (records_processed >= 0),
+  new_members INT NOT NULL DEFAULT 0 CHECK (new_members >= 0),
+  updated_members INT NOT NULL DEFAULT 0 CHECK (updated_members >= 0),
+  status_changes INT NOT NULL DEFAULT 0 CHECK (status_changes >= 0)
+);
+
+-- Stray DueFlow payments awaiting manual officer linking in the Exceptions view
+CREATE TABLE IF NOT EXISTS public.unmatched_payments (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  dueflow_payment_id TEXT NOT NULL UNIQUE,
+  payer_email TEXT NOT NULL,
+  amount_paid NUMERIC(10, 2),
+  plan_type TEXT,
+  paid_at TIMESTAMPTZ NOT NULL,
+  resolved_member_email TEXT REFERENCES public.members (unc_email) ON DELETE SET NULL ON UPDATE CASCADE,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  CONSTRAINT unmatched_payments_payer_email_nonempty CHECK (btrim(payer_email) <> ''),
+  CONSTRAINT unmatched_payments_plan_type_check CHECK (
+    plan_type IS NULL OR plan_type IN ('semester', 'annual')
+  ),
+  CONSTRAINT unmatched_payments_amount_paid_check CHECK (
+    amount_paid IS NULL OR amount_paid >= 0
+  )
+);
+
+-- ============================================================================
+-- 2. INDEXES
+-- ============================================================================
+
+CREATE INDEX IF NOT EXISTS idx_members_payment_emails_gin
+  ON public.members USING GIN (payment_emails);
+
+CREATE INDEX IF NOT EXISTS idx_term_memberships_term_id
+  ON public.term_memberships (term_id);
+
+CREATE INDEX IF NOT EXISTS idx_import_logs_created_at
+  ON public.import_logs (created_at DESC);
+
+CREATE INDEX IF NOT EXISTS idx_unmatched_payments_unresolved
+  ON public.unmatched_payments (paid_at DESC)
+  WHERE resolved_member_email IS NULL;
+
+-- ============================================================================
+-- 3. SEED DATA
+-- ============================================================================
+
+INSERT INTO public.terms (id, name, is_active)
+VALUES ('2027-SPRING', 'Spring 2027', true)
+ON CONFLICT (id) DO NOTHING;
+
+INSERT INTO public.settings (id, active_term_id, dues_required)
+VALUES (1, '2027-SPRING', false)
+ON CONFLICT (id) DO NOTHING;
+
+-- ============================================================================
+-- 4. COMPUTED ELIGIBILITY VIEW
+-- ============================================================================
+
+-- Runs with caller's permissions (security_invoker = true) so RLS on
+-- underlying tables is strictly enforced.
+CREATE OR REPLACE VIEW public.current_term_memberships
+WITH (security_invoker = true) AS
+SELECT
+  tm.id,
+  m.unc_email,
+  m.name,
+  m.payment_emails,
+  m.created_at AS member_created_at,
+  tm.term_id,
+  tm.dse_status,
+  tm.dues_status,
+  tm.plan_type,
+  tm.amount_paid,
+  tm.last_dse_sync,
+  s.dues_required,
+  (
+    tm.dse_status = 'Approved-Active'
+    AND (tm.dues_status = 'paid' OR s.dues_required = false)
+  ) AS is_active
+FROM public.term_memberships AS tm
+JOIN public.members AS m
+  ON m.unc_email = tm.unc_email
+JOIN public.settings AS s
+  ON s.id = 1 AND tm.term_id = s.active_term_id;
+
+REVOKE ALL ON public.current_term_memberships FROM anon;
+GRANT SELECT ON public.current_term_memberships TO authenticated;
+
+-- ============================================================================
+-- 5. ROW LEVEL SECURITY (RLS)
+-- ============================================================================
+
+ALTER TABLE public.members ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.terms ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.term_memberships ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.settings ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.import_logs ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.unmatched_payments ENABLE ROW LEVEL SECURITY;
+
+-- Authenticated officers: full read/write on all tables
+DROP POLICY IF EXISTS "Authenticated users full access on members" ON public.members;
+CREATE POLICY "Authenticated users full access on members"
+  ON public.members
+  FOR ALL
+  TO authenticated
+  USING (true)
+  WITH CHECK (true);
+
+DROP POLICY IF EXISTS "Authenticated users full access on terms" ON public.terms;
+CREATE POLICY "Authenticated users full access on terms"
+  ON public.terms
+  FOR ALL
+  TO authenticated
+  USING (true)
+  WITH CHECK (true);
+
+DROP POLICY IF EXISTS "Authenticated users full access on term_memberships" ON public.term_memberships;
+CREATE POLICY "Authenticated users full access on term_memberships"
+  ON public.term_memberships
+  FOR ALL
+  TO authenticated
+  USING (true)
+  WITH CHECK (true);
+
+DROP POLICY IF EXISTS "Authenticated users full access on settings" ON public.settings;
+CREATE POLICY "Authenticated users full access on settings"
+  ON public.settings
+  FOR ALL
+  TO authenticated
+  USING (true)
+  WITH CHECK (true);
+
+DROP POLICY IF EXISTS "Authenticated users full access on import_logs" ON public.import_logs;
+CREATE POLICY "Authenticated users full access on import_logs"
+  ON public.import_logs
+  FOR ALL
+  TO authenticated
+  USING (true)
+  WITH CHECK (true);
+
+DROP POLICY IF EXISTS "Authenticated users full access on unmatched_payments" ON public.unmatched_payments;
+CREATE POLICY "Authenticated users full access on unmatched_payments"
+  ON public.unmatched_payments
+  FOR ALL
+  TO authenticated
+  USING (true)
+  WITH CHECK (true);
+
+-- Public member landing page: anon may only SELECT settings (to read dues_required)
+DROP POLICY IF EXISTS "Anon users can read settings" ON public.settings;
+CREATE POLICY "Anon users can read settings"
+  ON public.settings
+  FOR SELECT
+  TO anon
+  USING (true);
