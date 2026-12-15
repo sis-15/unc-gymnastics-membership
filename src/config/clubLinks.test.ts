@@ -8,8 +8,12 @@ describe('resolveClubLinks', () => {
       VITE_TEAMREACH_CODE: '',
     });
 
-    expect(links.dseUrl).toBe('https://unc.dserec.com');
-    expect(links.dueflowUrl).toBe('https://dueflow.co');
+    expect(links.dseUrl).toBe(
+      'https://unc.dserec.com/online/clubsports/club/15/registration',
+    );
+    expect(links.dueflowUrl).toBe(
+      'https://club-gymnastics-at-unc-ch-1.shop.dueflow.co/shop/uX0D4zrysZCi1Y8VsWFlJ',
+    );
     expect(links.teamReachUrl).toBe('https://www.teamreach.com/');
     expect(links.teamReachCode).toBe('UNC-GYM-CODE');
   });

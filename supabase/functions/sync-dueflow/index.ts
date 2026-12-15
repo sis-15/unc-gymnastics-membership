@@ -1,12 +1,13 @@
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import {
+  buildDueFlowMemberEmailMap,
   reconcileDueFlowPayments,
   type DueFlowPlanType,
   type MemberLookupRow,
 } from './dueflow.ts';
 
 const DUEFLOW_PAYMENTS_URL = 'https://api.dueflow.co/v1/payments';
-const PAGE_LIMIT = 100;
+const DUEFLOW_MEMBERS_URL = 'https://api.dueflow.co/v1/members';
 const MAX_PAGES = 50;
 
 const CORS_HEADERS: Record<string, string> = {
@@ -36,106 +37,26 @@ function getPairedAnnualTermId(termId: string): string | null {
   return season === 'FALL' ? `${year + 1}-SPRING` : `${year - 1}-FALL`;
 }
 
-function extractPageItems(payload: unknown): unknown[] {
-  if (Array.isArray(payload)) {
-    return payload;
-  }
-  if (typeof payload !== 'object' || payload === null) {
-    return [];
-  }
-  const obj = payload as Record<string, unknown>;
-  const candidates = [obj.data, obj.payments, obj.items, obj.results];
-  for (const candidate of candidates) {
-    if (Array.isArray(candidate)) {
-      return candidate;
-    }
-  }
-  return [];
+interface DueFlowCursorPage {
+  data?: unknown[];
+  hasMore?: boolean;
+  nextCursor?: string | null;
 }
 
-function getNextPageTarget(
-  payload: unknown,
-  currentPage: number,
-  itemsCount: number,
-): { url?: string; cursor?: string; page?: number } | null {
-  if (Array.isArray(payload)) {
-    return itemsCount >= PAGE_LIMIT ? { page: currentPage + 1 } : null;
-  }
-  if (typeof payload !== 'object' || payload === null) {
-    return null;
-  }
+async function fetchPaginatedDueFlowEndpoint(
+  baseUrl: string,
+  token: string,
+): Promise<unknown[]> {
+  const records: unknown[] = [];
+  let cursor: string | null = null;
 
-  const obj = payload as Record<string, unknown>;
-  const links =
-    typeof obj.links === 'object' && obj.links !== null
-      ? (obj.links as Record<string, unknown>)
-      : null;
-  const meta =
-    typeof obj.meta === 'object' && obj.meta !== null
-      ? (obj.meta as Record<string, unknown>)
-      : null;
-
-  const nextUrl =
-    typeof obj.next_url === 'string'
-      ? obj.next_url
-      : typeof obj.next === 'string'
-        ? obj.next
-        : typeof links?.next === 'string'
-          ? links.next
-          : null;
-
-  if (nextUrl && nextUrl.startsWith('https://api.dueflow.co/')) {
-    return { url: nextUrl };
-  }
-
-  const nextCursor =
-    typeof obj.next_cursor === 'string'
-      ? obj.next_cursor
-      : typeof meta?.next_cursor === 'string'
-        ? meta.next_cursor
-        : null;
-
-  if (nextCursor) {
-    return { cursor: nextCursor };
-  }
-
-  const hasMore =
-    obj.has_more === true ||
-    meta?.has_more === true ||
-    (typeof obj.total_pages === 'number' && currentPage < obj.total_pages) ||
-    (typeof meta?.total_pages === 'number' && currentPage < meta.total_pages);
-
-  if (hasMore) {
-    return { page: currentPage + 1 };
-  }
-
-  return itemsCount >= PAGE_LIMIT ? { page: currentPage + 1 } : null;
-}
-
-async function fetchAllDueFlowPayments(token: string): Promise<unknown[]> {
-  const allPayments: unknown[] = [];
-  const seenIds = new Set<string>();
-
-  let page = 1;
-  let nextUrl: string | undefined;
-  let cursor: string | undefined;
-
-  for (let i = 0; i < MAX_PAGES; i += 1) {
-    let requestUrl: string;
-    if (nextUrl) {
-      requestUrl = nextUrl;
-    } else {
-      const url = new URL(DUEFLOW_PAYMENTS_URL);
-      url.searchParams.set('limit', String(PAGE_LIMIT));
-      if (cursor) {
-        url.searchParams.set('cursor', cursor);
-      } else {
-        url.searchParams.set('page', String(page));
-      }
-      requestUrl = url.toString();
+  for (let page = 0; page < MAX_PAGES; page += 1) {
+    const url = new URL(baseUrl);
+    if (cursor) {
+      url.searchParams.set('cursor', cursor);
     }
 
-    const res = await fetch(requestUrl, {
+    const res = await fetch(url.toString(), {
       method: 'GET',
       headers: {
         Authorization: `Bearer ${token}`,
@@ -150,46 +71,31 @@ async function fetchAllDueFlowPayments(token: string): Promise<unknown[]> {
       );
     }
 
-    const payload: unknown = await res.json();
-    const items = extractPageItems(payload);
-    if (items.length === 0) {
+    const payload = (await res.json()) as DueFlowCursorPage | unknown[];
+    const items = Array.isArray(payload)
+      ? payload
+      : Array.isArray(payload?.data)
+        ? payload.data
+        : [];
+
+    records.push(...items);
+
+    const hasMore = !Array.isArray(payload) && payload?.hasMore === true;
+    const nextCursor =
+      !Array.isArray(payload) &&
+      typeof payload?.nextCursor === 'string' &&
+      payload.nextCursor.trim().length > 0
+        ? payload.nextCursor.trim()
+        : null;
+
+    if (!hasMore || !nextCursor || nextCursor === cursor) {
       break;
     }
 
-    let addedOnPage = 0;
-    for (const item of items) {
-      if (
-        typeof item === 'object' &&
-        item !== null &&
-        'id' in item &&
-        (typeof (item as { id: unknown }).id === 'string' ||
-          typeof (item as { id: unknown }).id === 'number')
-      ) {
-        const id = String((item as { id: string | number }).id);
-        if (seenIds.has(id)) {
-          continue;
-        }
-        seenIds.add(id);
-      }
-      allPayments.push(item);
-      addedOnPage += 1;
-    }
-
-    if (addedOnPage === 0) {
-      break;
-    }
-
-    const next = getNextPageTarget(payload, page, items.length);
-    if (!next) {
-      break;
-    }
-
-    nextUrl = next.url;
-    cursor = next.cursor;
-    page = next.page ?? page + 1;
+    cursor = nextCursor;
   }
 
-  return allPayments;
+  return records;
 }
 
 Deno.serve(async (req: Request): Promise<Response> => {
@@ -237,15 +143,22 @@ Deno.serve(async (req: Request): Promise<Response> => {
   }
 
   try {
-    const [settingsRes, termsRes, membersRes, rawPayments] = await Promise.all([
+    const [
+      settingsRes,
+      termsRes,
+      membersRes,
+      rawDueFlowPayments,
+      rawDueFlowMembers,
+    ] = await Promise.all([
       adminClient
         .from('settings')
         .select('active_term_id')
         .eq('id', 1)
         .single(),
-      adminClient.from('terms').select('id'),
+      adminClient.from('terms').select('id, start_date'),
       adminClient.from('members').select('unc_email, payment_emails'),
-      fetchAllDueFlowPayments(dueflowToken),
+      fetchPaginatedDueFlowEndpoint(DUEFLOW_PAYMENTS_URL, dueflowToken),
+      fetchPaginatedDueFlowEndpoint(DUEFLOW_MEMBERS_URL, dueflowToken),
     ]);
 
     if (settingsRes.error || !settingsRes.data?.active_term_id) {
@@ -261,13 +174,26 @@ Deno.serve(async (req: Request): Promise<Response> => {
     }
 
     const activeTermId: string = settingsRes.data.active_term_id;
-    const existingTermIds = new Set(
-      (termsRes.data ?? []).map((row) => String(row.id)),
-    );
+    const termRowsFromDb = (termsRes.data ?? []) as Array<{
+      id: string;
+      start_date?: string | null;
+    }>;
+    const existingTermIds = new Set(termRowsFromDb.map((row) => String(row.id)));
+    const activeTerm = termRowsFromDb.find((row) => row.id === activeTermId);
+    const activeTermStartDate =
+      typeof activeTerm?.start_date === 'string' &&
+      activeTerm.start_date.trim() !== ''
+        ? activeTerm.start_date.trim()
+        : null;
+
     const pairedAnnualTermId = getPairedAnnualTermId(activeTermId);
     const members = (membersRes.data ?? []) as MemberLookupRow[];
+    const memberEmailsById = buildDueFlowMemberEmailMap(rawDueFlowMembers);
 
-    const reconciled = reconcileDueFlowPayments(rawPayments, members);
+    const reconciled = reconcileDueFlowPayments(rawDueFlowPayments, members, {
+      memberEmailsById,
+      termStartDate: activeTermStartDate,
+    });
 
     // Deduplicate by (unc_email, term_id) so Postgres upsert never hits a row twice
     const termUpsertMap = new Map<

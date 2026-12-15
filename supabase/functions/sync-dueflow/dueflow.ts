@@ -2,11 +2,13 @@ export type DueFlowPlanType = 'semester' | 'annual';
 
 export interface NormalizedDueFlowPayment {
   dueflow_payment_id: string;
+  member_id: string | null;
   payer_email: string;
   unc_email_input: string | null;
   amount_paid: number | null;
   plan_type: DueFlowPlanType | null;
   paid_at: string;
+  paid_to_date: string | null;
 }
 
 export interface MemberLookupRow {
@@ -35,6 +37,11 @@ export interface DueFlowReconcileResult {
   skipped: number;
 }
 
+export interface NormalizePaymentOptions {
+  memberEmailsById?: ReadonlyMap<string, string>;
+  termStartDate?: string | null;
+}
+
 const PAID_STATUSES = new Set([
   'paid',
   'succeeded',
@@ -58,17 +65,33 @@ function normalizeEmail(value: unknown): string | null {
   return EMAIL_REGEX.test(trimmed) ? trimmed : null;
 }
 
+function normalizeId(value: unknown): string | null {
+  if (typeof value === 'string') {
+    const trimmed = value.trim();
+    return trimmed === '' ? null : trimmed;
+  }
+  if (typeof value === 'number' && Number.isFinite(value)) {
+    return String(value);
+  }
+  return null;
+}
+
 function parseAmount(raw: Record<string, unknown>): number | null {
-  const centFields = [raw.amount_in_cents, raw.amount_cents];
+  const centFields = [raw.amount_in_cents, raw.amount_cents, raw.amountInCents];
   for (const centVal of centFields) {
-    if (typeof centVal === 'number' && Number.isFinite(centVal) && centVal >= 0) {
+    if (
+      typeof centVal === 'number' &&
+      Number.isFinite(centVal) &&
+      centVal >= 0
+    ) {
       return Math.round(centVal) / 100;
     }
   }
 
   const dollarFields = [
-    raw.amount_paid,
     raw.amount,
+    raw.amount_paid,
+    raw.amountPaid,
     raw.total,
     raw.amount_received,
     raw.net_amount,
@@ -88,33 +111,37 @@ function parseAmount(raw: Record<string, unknown>): number | null {
   return null;
 }
 
-function parsePaidAt(raw: Record<string, unknown>): string {
+function parseTimestamp(value: unknown): string | null {
+  if (typeof value === 'number' && Number.isFinite(value)) {
+    const ms = value < 1e12 ? value * 1000 : value;
+    const date = new Date(ms);
+    return Number.isNaN(date.getTime()) ? null : date.toISOString();
+  }
+  if (typeof value === 'string' && value.trim() !== '') {
+    const date = new Date(value.trim());
+    return Number.isNaN(date.getTime()) ? null : date.toISOString();
+  }
+  return null;
+}
+
+function parsePaidAt(raw: Record<string, unknown>): string | null {
   const candidates = [
-    raw.paid_at,
     raw.paidAt,
-    raw.created_at,
+    raw.paid_at,
     raw.createdAt,
+    raw.created_at,
     raw.timestamp,
     raw.date,
   ];
 
   for (const candidate of candidates) {
-    if (typeof candidate === 'number' && Number.isFinite(candidate)) {
-      const ms = candidate < 1e12 ? candidate * 1000 : candidate;
-      const date = new Date(ms);
-      if (!Number.isNaN(date.getTime())) {
-        return date.toISOString();
-      }
-    }
-    if (typeof candidate === 'string' && candidate.trim() !== '') {
-      const date = new Date(candidate.trim());
-      if (!Number.isNaN(date.getTime())) {
-        return date.toISOString();
-      }
+    const parsed = parseTimestamp(candidate);
+    if (parsed) {
+      return parsed;
     }
   }
 
-  return new Date().toISOString();
+  return null;
 }
 
 function extractPayerEmail(raw: Record<string, unknown>): string | null {
@@ -132,6 +159,9 @@ function extractPayerEmail(raw: Record<string, unknown>): string | null {
   }
   if (isRecord(raw.payer)) {
     directCandidates.push(raw.payer.email);
+  }
+  if (isRecord(raw.member)) {
+    directCandidates.push(raw.member.email);
   }
   if (isRecord(raw.billing_details)) {
     directCandidates.push(raw.billing_details.email);
@@ -217,6 +247,8 @@ function extractPlanType(raw: Record<string, unknown>): DueFlowPlanType | null {
     raw.plan_name,
     raw.planName,
     raw.description,
+    raw.title,
+    raw.memo,
   ];
 
   if (isRecord(raw.plan)) {
@@ -268,12 +300,59 @@ function isPaidPayment(raw: Record<string, unknown>): boolean {
   return raw.paid === true;
 }
 
+function resolveOptions(
+  optionsOrMap?: ReadonlyMap<string, string> | NormalizePaymentOptions,
+): NormalizePaymentOptions {
+  if (!optionsOrMap) {
+    return {};
+  }
+  if (optionsOrMap instanceof Map) {
+    return { memberEmailsById: optionsOrMap };
+  }
+  return optionsOrMap as NormalizePaymentOptions;
+}
+
+function isBeforeCutoff(paidAtIso: string, termStartDate: string): boolean {
+  const cutoffMs = Date.parse(termStartDate);
+  const paidMs = Date.parse(paidAtIso);
+  if (Number.isNaN(cutoffMs) || Number.isNaN(paidMs)) {
+    return false;
+  }
+  return paidMs < cutoffMs;
+}
+
+/**
+ * Builds a `memberId -> normalized email` lookup map from `/v1/members` records.
+ */
+export function buildDueFlowMemberEmailMap(
+  rawMembers: readonly unknown[],
+): Map<string, string> {
+  const map = new Map<string, string>();
+  for (const raw of rawMembers) {
+    if (!isRecord(raw)) {
+      continue;
+    }
+    const id = normalizeId(raw.id ?? raw.memberId ?? raw.member_id);
+    const email =
+      normalizeEmail(raw.email) ??
+      normalizeEmail(raw.uncEmail) ??
+      normalizeEmail(raw.unc_email);
+
+    if (id && email) {
+      map.set(id, email);
+    }
+  }
+  return map;
+}
+
 /**
  * Defensively normalizes a raw DueFlow payment JSON record.
- * Returns null if the record is not a valid paid payment (e.g. pending, failed, refunded).
+ * Resolves `memberId` via `memberEmailsById` when provided (keeping direct email fallbacks).
+ * Returns null if the record is not paid or is older than `termStartDate`.
  */
 export function normalizeDueFlowPayment(
   raw: unknown,
+  optionsOrMap?: ReadonlyMap<string, string> | NormalizePaymentOptions,
 ): NormalizedDueFlowPayment | null {
   if (!isRecord(raw)) {
     return null;
@@ -284,26 +363,44 @@ export function normalizeDueFlowPayment(
   }
 
   const rawId = raw.id ?? raw.payment_id ?? raw.paymentId;
-  if (
-    (typeof rawId !== 'string' && typeof rawId !== 'number') ||
-    String(rawId).trim() === ''
-  ) {
+  const paymentId = normalizeId(rawId);
+  if (!paymentId) {
     return null;
   }
 
+  const { memberEmailsById, termStartDate } = resolveOptions(optionsOrMap);
+  const parsedPaidAt = parsePaidAt(raw);
+
+  if (termStartDate) {
+    if (!parsedPaidAt || isBeforeCutoff(parsedPaidAt, termStartDate)) {
+      return null;
+    }
+  }
+
+  const memberId = normalizeId(raw.memberId ?? raw.member_id);
+  const memberEmailFromMap = memberId
+    ? normalizeEmail(memberEmailsById?.get(memberId))
+    : null;
+
   const uncEmailInput = extractCustomUncEmail(raw);
-  const payerEmail = extractPayerEmail(raw) ?? uncEmailInput;
+  const payerEmail =
+    memberEmailFromMap ?? extractPayerEmail(raw) ?? uncEmailInput;
   if (!payerEmail) {
     return null;
   }
 
+  const paidToDate =
+    parseTimestamp(raw.paidToDate ?? raw.paid_to_date) ?? null;
+
   return {
-    dueflow_payment_id: String(rawId).trim(),
+    dueflow_payment_id: paymentId,
+    member_id: memberId,
     payer_email: payerEmail,
     unc_email_input: uncEmailInput,
     amount_paid: parseAmount(raw),
     plan_type: extractPlanType(raw),
-    paid_at: parsePaidAt(raw),
+    paid_at: parsedPaidAt ?? new Date().toISOString(),
+    paid_to_date: paidToDate,
   };
 }
 
@@ -316,6 +413,7 @@ export function normalizeDueFlowPayment(
 export function reconcileDueFlowPayments(
   rawPayments: readonly unknown[],
   members: readonly MemberLookupRow[],
+  optionsOrMap?: ReadonlyMap<string, string> | NormalizePaymentOptions,
 ): DueFlowReconcileResult {
   const byUncEmail = new Set<string>();
   const byPaymentEmail = new Map<string, string>();
@@ -340,7 +438,7 @@ export function reconcileDueFlowPayments(
   let skipped = 0;
 
   for (const raw of rawPayments) {
-    const normalized = normalizeDueFlowPayment(raw);
+    const normalized = normalizeDueFlowPayment(raw, optionsOrMap);
     if (!normalized) {
       skipped += 1;
       continue;
