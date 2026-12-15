@@ -55,13 +55,13 @@ CREATE TABLE IF NOT EXISTS public.term_memberships (
   )
 );
 
--- Per-term DueFlow pricing tiers & scheduled late-price checkout links
+-- Per-term DueFlow checkout links (DueFlow is the single source of truth for pricing)
 CREATE TABLE IF NOT EXISTS public.dues_plans (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   term_id TEXT NOT NULL REFERENCES public.terms (id) ON DELETE CASCADE ON UPDATE CASCADE,
   name TEXT NOT NULL,
   coverage TEXT NOT NULL DEFAULT 'semester',
-  base_amount NUMERIC(10, 2) NOT NULL CHECK (base_amount >= 0),
+  base_amount NUMERIC(10, 2) CHECK (base_amount IS NULL OR base_amount >= 0),
   late_amount NUMERIC(10, 2) CHECK (late_amount IS NULL OR late_amount >= 0),
   increase_after_weeks INT CHECK (increase_after_weeks IS NULL OR increase_after_weeks >= 0),
   increase_date_override DATE,
@@ -74,6 +74,9 @@ CREATE TABLE IF NOT EXISTS public.dues_plans (
   CONSTRAINT dues_plans_coverage_check CHECK (coverage IN ('semester', 'annual')),
   CONSTRAINT dues_plans_base_url_nonempty CHECK (btrim(base_checkout_url) <> '')
 );
+
+-- Allow inserts without base_amount when DueFlow manages pricing directly
+ALTER TABLE public.dues_plans ALTER COLUMN base_amount DROP NOT NULL;
 
 -- Single-row global application settings (id = 1 enforced)
 CREATE TABLE IF NOT EXISTS public.settings (

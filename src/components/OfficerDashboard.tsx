@@ -17,12 +17,13 @@ import {
   updateDuesPlan,
   updateDuesRequired,
   updateMemberDuesStatus,
-  updateTermStartDate,
+  updateTerm,
   type CreateTermInput,
   type DashboardData,
   type DseImportSummary,
   type DueFlowSyncSummary,
   type DuesPlanInput,
+  type UpdateTermInput,
 } from '../lib/membershipApi';
 import { requireSupabase } from '../lib/supabase';
 import type {
@@ -32,7 +33,7 @@ import type {
 } from '../types/database';
 import { DseImportPanel } from './DseImportPanel';
 import { MembersTable } from './MembersTable';
-import { TermsAndPricingPanel } from './TermsAndPricingPanel';
+import { TermsAndLinksPanel } from './TermsAndLinksPanel';
 import { ThemeToggle } from './ThemeToggle';
 import { UnmatchedPaymentsPanel } from './UnmatchedPaymentsPanel';
 
@@ -238,11 +239,8 @@ export function OfficerDashboard({
     await loadData();
   }
 
-  async function handleUpdateTermStartDate(
-    termId: string,
-    startDate: string | null,
-  ) {
-    await updateTermStartDate(termId, startDate);
+  async function handleUpdateTerm(termId: string, input: UpdateTermInput) {
+    await updateTerm(termId, input);
     await loadData();
   }
 
@@ -438,7 +436,7 @@ export function OfficerDashboard({
               className={`tab-btn ${activeTab === 'terms' ? 'is-active' : ''}`}
               onClick={() => setActiveTab('terms')}
             >
-              Terms &amp; Pricing ({data?.terms.length ?? 0})
+              Terms &amp; Links ({data?.terms.length ?? 0})
             </button>
           </div>
 
@@ -488,12 +486,12 @@ export function OfficerDashboard({
             onRemovePaymentEmail={handleRemovePaymentEmail}
           />
         ) : (
-          <TermsAndPricingPanel
+          <TermsAndLinksPanel
             activeTermId={data?.settings.active_term_id ?? ''}
             terms={data?.terms ?? []}
             duesPlans={data?.duesPlans ?? []}
             onCreateTerm={handleCreateTerm}
-            onUpdateTermStartDate={handleUpdateTermStartDate}
+            onUpdateTerm={handleUpdateTerm}
             onSetActiveTerm={handleSetActiveTerm}
             onCreateDuesPlan={handleCreateDuesPlan}
             onUpdateDuesPlan={handleUpdateDuesPlan}
