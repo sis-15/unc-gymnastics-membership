@@ -1,6 +1,12 @@
 import { useEffect, useState, type MouseEvent } from 'react';
 import { clubLinks } from '../config/clubLinks';
-import { fetchPublicDuesRequired } from '../lib/publicSettings';
+import {
+  formatDuesAmount,
+  formatIncreaseDate,
+  resolveActivePlanPrice,
+} from '../lib/duesPricing';
+import { fetchPublicCheckInConfig } from '../lib/publicSettings';
+import type { DuesPlan } from '../types/database';
 import { ThemeToggle } from './ThemeToggle';
 
 interface MemberLandingPageProps {
@@ -11,16 +17,20 @@ export function MemberLandingPage({
   onNavigateAdmin,
 }: MemberLandingPageProps) {
   const [duesRequired, setDuesRequired] = useState<boolean | null>(null);
+  const [termStartDate, setTermStartDate] = useState<string | null>(null);
+  const [activePlans, setActivePlans] = useState<DuesPlan[]>([]);
   const [settingsFallback, setSettingsFallback] = useState(false);
   const [copiedCode, setCopiedCode] = useState(false);
 
   useEffect(() => {
     let mounted = true;
 
-    void fetchPublicDuesRequired()
-      .then((required) => {
+    void fetchPublicCheckInConfig()
+      .then((config) => {
         if (mounted) {
-          setDuesRequired(required);
+          setDuesRequired(config.duesRequired);
+          setTermStartDate(config.termStartDate);
+          setActivePlans(config.activePlans);
           setSettingsFallback(false);
         }
       })
@@ -28,6 +38,8 @@ export function MemberLandingPage({
         if (mounted) {
           // Fall back gracefully so students can still complete DSE & TeamReach
           setDuesRequired(false);
+          setTermStartDate(null);
+          setActivePlans([]);
           setSettingsFallback(true);
         }
       });
@@ -172,18 +184,59 @@ export function MemberLandingPage({
                 </>
               )}
 
-              <div className="step-actions">
-                <a
-                  href={clubLinks.dueflowUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className={`btn btn-tap ${
-                    isOpenGym ? 'btn-secondary' : 'btn-primary'
-                  }`}
-                >
-                  Pay Dues ↗
-                </a>
-              </div>
+              {activePlans.length > 0 ? (
+                <div className="public-plans-grid">
+                  {activePlans.map((plan) => {
+                    const resolved = resolveActivePlanPrice(
+                      plan,
+                      termStartDate,
+                    );
+                    const amountLabel = formatDuesAmount(
+                      resolved.currentAmount,
+                    );
+
+                    return (
+                      <div key={plan.id} className="public-plan-item">
+                        <a
+                          href={resolved.currentCheckoutUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className={`btn btn-tap ${
+                            isOpenGym ? 'btn-secondary' : 'btn-primary'
+                          }`}
+                        >
+                          Pay {amountLabel} — {plan.name} ↗
+                        </a>
+                        {!resolved.isLatePrice &&
+                          resolved.nextIncreaseDate &&
+                          resolved.nextAmount !== null && (
+                            <span className="plan-increase-note">
+                              Increases to{' '}
+                              {formatDuesAmount(resolved.nextAmount)} on{' '}
+                              {formatIncreaseDate(
+                                resolved.nextIncreaseDate,
+                                false,
+                              )}
+                            </span>
+                          )}
+                      </div>
+                    );
+                  })}
+                </div>
+              ) : (
+                <div className="step-actions">
+                  <a
+                    href={clubLinks.dueflowUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className={`btn btn-tap ${
+                      isOpenGym ? 'btn-secondary' : 'btn-primary'
+                    }`}
+                  >
+                    Pay Dues ↗
+                  </a>
+                </div>
+              )}
             </div>
           </li>
 

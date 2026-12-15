@@ -11,8 +11,11 @@ import { DsePasteSource } from '../parser/dsePasteParser';
 import type {
   AppSettings,
   CurrentTermMembership,
+  DuesPlan,
   DuesStatus,
   ImportLog,
+  PlanType,
+  Term,
   UnmatchedPayment,
 } from '../types/database';
 import { requireSupabase } from './supabase';
@@ -24,6 +27,29 @@ export interface DashboardData {
   members: CurrentTermMembership[];
   lastImport: ImportLog | null;
   unmatchedPayments: UnmatchedPayment[];
+  terms: Term[];
+  duesPlans: DuesPlan[];
+}
+
+export interface CreateTermInput {
+  id: string;
+  name: string;
+  academic_year: string | null;
+  start_date: string | null;
+}
+
+export interface DuesPlanInput {
+  term_id: string;
+  name: string;
+  coverage: PlanType;
+  base_amount: number;
+  late_amount: number | null;
+  increase_after_weeks: number | null;
+  increase_date_override: string | null;
+  base_checkout_url: string;
+  late_checkout_url: string | null;
+  is_active: boolean;
+  sort_order: number;
 }
 
 export interface DueFlowSyncSummary {
@@ -44,38 +70,87 @@ export interface DseImportSummary {
   warnings: ParseWarning[];
 }
 
+function normalizeDuesPlanRow(row: Record<string, unknown>): DuesPlan {
+  return {
+    id: String(row.id),
+    term_id: String(row.term_id),
+    name: String(row.name),
+    coverage: row.coverage === 'annual' ? 'annual' : 'semester',
+    base_amount: Number(row.base_amount),
+    late_amount:
+      row.late_amount === null || row.late_amount === undefined
+        ? null
+        : Number(row.late_amount),
+    increase_after_weeks:
+      row.increase_after_weeks === null || row.increase_after_weeks === undefined
+        ? null
+        : Number(row.increase_after_weeks),
+    increase_date_override:
+      typeof row.increase_date_override === 'string' &&
+      row.increase_date_override.trim() !== ''
+        ? row.increase_date_override.trim()
+        : null,
+    base_checkout_url: String(row.base_checkout_url),
+    late_checkout_url:
+      typeof row.late_checkout_url === 'string' &&
+      row.late_checkout_url.trim() !== ''
+        ? row.late_checkout_url.trim()
+        : null,
+    is_active: Boolean(row.is_active),
+    sort_order: Number(row.sort_order ?? 0),
+  };
+}
+
 export async function fetchDashboardData(): Promise<DashboardData> {
   const supabase = requireSupabase();
 
-  const [settingsRes, membersRes, importLogRes, unmatchedRes] =
-    await Promise.all([
-      supabase
-        .from('settings')
-        .select('id, active_term_id, dues_required')
-        .eq('id', 1)
-        .single(),
-      supabase
-        .from('current_term_memberships')
-        .select(
-          'id, unc_email, name, payment_emails, member_created_at, term_id, dse_status, dues_status, plan_type, amount_paid, last_dse_sync, dues_required, is_active',
-        )
-        .order('name', { ascending: true }),
-      supabase
-        .from('import_logs')
-        .select(
-          'id, imported_by, created_at, records_processed, new_members, updated_members, status_changes',
-        )
-        .order('created_at', { ascending: false })
-        .limit(1)
-        .maybeSingle(),
-      supabase
-        .from('unmatched_payments')
-        .select(
-          'id, dueflow_payment_id, payer_email, amount_paid, plan_type, paid_at, resolved_member_email, created_at',
-        )
-        .is('resolved_member_email', null)
-        .order('paid_at', { ascending: false }),
-    ]);
+  const [
+    settingsRes,
+    membersRes,
+    importLogRes,
+    unmatchedRes,
+    termsRes,
+    plansRes,
+  ] = await Promise.all([
+    supabase
+      .from('settings')
+      .select('id, active_term_id, dues_required')
+      .eq('id', 1)
+      .single(),
+    supabase
+      .from('current_term_memberships')
+      .select(
+        'id, unc_email, name, payment_emails, member_created_at, term_id, dse_status, dues_status, plan_type, amount_paid, last_dse_sync, dues_required, is_active',
+      )
+      .order('name', { ascending: true }),
+    supabase
+      .from('import_logs')
+      .select(
+        'id, imported_by, created_at, records_processed, new_members, updated_members, status_changes',
+      )
+      .order('created_at', { ascending: false })
+      .limit(1)
+      .maybeSingle(),
+    supabase
+      .from('unmatched_payments')
+      .select(
+        'id, dueflow_payment_id, payer_email, amount_paid, plan_type, paid_at, resolved_member_email, created_at',
+      )
+      .is('resolved_member_email', null)
+      .order('paid_at', { ascending: false }),
+    supabase
+      .from('terms')
+      .select('id, name, academic_year, start_date, is_active')
+      .order('start_date', { ascending: false, nullsFirst: false })
+      .order('id', { ascending: false }),
+    supabase
+      .from('dues_plans')
+      .select(
+        'id, term_id, name, coverage, base_amount, late_amount, increase_after_weeks, increase_date_override, base_checkout_url, late_checkout_url, is_active, sort_order',
+      )
+      .order('sort_order', { ascending: true })
+      .order('created_at', { ascending: true }),
+  ]);
 
   if (settingsRes.error) {
     throw new Error(`Failed to load settings: ${settingsRes.error.message}`);
@@ -91,12 +166,22 @@ export async function fetchDashboardData(): Promise<DashboardData> {
       `Failed to load unmatched payments: ${unmatchedRes.error.message}`,
     );
   }
+  if (termsRes.error) {
+    throw new Error(`Failed to load terms: ${termsRes.error.message}`);
+  }
+  if (plansRes.error) {
+    throw new Error(`Failed to load dues plans: ${plansRes.error.message}`);
+  }
 
   return {
     settings: settingsRes.data as AppSettings,
     members: (membersRes.data ?? []) as CurrentTermMembership[],
     lastImport: (importLogRes.data as ImportLog | null) ?? null,
     unmatchedPayments: (unmatchedRes.data ?? []) as UnmatchedPayment[],
+    terms: (termsRes.data ?? []) as Term[],
+    duesPlans: ((plansRes.data ?? []) as Record<string, unknown>[]).map(
+      normalizeDuesPlanRow,
+    ),
   };
 }
 
@@ -372,5 +457,143 @@ export async function resolveUnmatchedPayment(
     throw new Error(
       `Failed to mark payment resolved: ${resolveError.message}`,
     );
+  }
+}
+
+export async function createTerm(input: CreateTermInput): Promise<void> {
+  const supabase = requireSupabase();
+  const id = input.id.trim().toUpperCase();
+  const name = input.name.trim();
+  const academicYear = input.academic_year?.trim() || null;
+  const startDate = input.start_date?.trim() || null;
+
+  if (!id || !name) {
+    throw new Error('Term ID and Name are required.');
+  }
+
+  const { error } = await supabase.from('terms').insert({
+    id,
+    name,
+    academic_year: academicYear,
+    start_date: startDate,
+    is_active: false,
+  });
+
+  if (error) {
+    throw new Error(`Failed to create term: ${error.message}`);
+  }
+}
+
+export async function updateTermStartDate(
+  termId: string,
+  startDate: string | null,
+): Promise<void> {
+  const supabase = requireSupabase();
+  const normalized = startDate?.trim() || null;
+  const { error } = await supabase
+    .from('terms')
+    .update({ start_date: normalized })
+    .eq('id', termId);
+
+  if (error) {
+    throw new Error(`Failed to update term start date: ${error.message}`);
+  }
+}
+
+export async function setActiveTerm(termId: string): Promise<void> {
+  const supabase = requireSupabase();
+
+  const { error: settingsError } = await supabase
+    .from('settings')
+    .update({ active_term_id: termId })
+    .eq('id', 1);
+
+  if (settingsError) {
+    throw new Error(
+      `Failed to switch active term: ${settingsError.message}`,
+    );
+  }
+
+  const { error: activateError } = await supabase
+    .from('terms')
+    .update({ is_active: true })
+    .eq('id', termId);
+
+  if (activateError) {
+    throw new Error(`Failed to activate term: ${activateError.message}`);
+  }
+
+  const { error: deactivateError } = await supabase
+    .from('terms')
+    .update({ is_active: false })
+    .neq('id', termId);
+
+  if (deactivateError) {
+    throw new Error(
+      `Failed to deactivate previous terms: ${deactivateError.message}`,
+    );
+  }
+}
+
+export async function createDuesPlan(input: DuesPlanInput): Promise<void> {
+  const supabase = requireSupabase();
+  const { error } = await supabase.from('dues_plans').insert({
+    term_id: input.term_id,
+    name: input.name.trim(),
+    coverage: input.coverage,
+    base_amount: input.base_amount,
+    late_amount: input.late_amount,
+    increase_after_weeks: input.increase_after_weeks,
+    increase_date_override: input.increase_date_override?.trim() || null,
+    base_checkout_url: input.base_checkout_url.trim(),
+    late_checkout_url: input.late_checkout_url?.trim() || null,
+    is_active: input.is_active,
+    sort_order: input.sort_order,
+  });
+
+  if (error) {
+    throw new Error(`Failed to create dues plan: ${error.message}`);
+  }
+}
+
+export async function updateDuesPlan(
+  planId: string,
+  input: Partial<DuesPlanInput>,
+): Promise<void> {
+  const supabase = requireSupabase();
+  const payload: Record<string, unknown> = { ...input };
+  if (typeof input.name === 'string') {
+    payload.name = input.name.trim();
+  }
+  if (typeof input.base_checkout_url === 'string') {
+    payload.base_checkout_url = input.base_checkout_url.trim();
+  }
+  if (input.late_checkout_url !== undefined) {
+    payload.late_checkout_url = input.late_checkout_url?.trim() || null;
+  }
+  if (input.increase_date_override !== undefined) {
+    payload.increase_date_override =
+      input.increase_date_override?.trim() || null;
+  }
+
+  const { error } = await supabase
+    .from('dues_plans')
+    .update(payload)
+    .eq('id', planId);
+
+  if (error) {
+    throw new Error(`Failed to update dues plan: ${error.message}`);
+  }
+}
+
+export async function deleteDuesPlan(planId: string): Promise<void> {
+  const supabase = requireSupabase();
+  const { error } = await supabase
+    .from('dues_plans')
+    .delete()
+    .eq('id', planId);
+
+  if (error) {
+    throw new Error(`Failed to delete dues plan: ${error.message}`);
   }
 }

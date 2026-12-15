@@ -7,6 +7,29 @@ export interface AppSettings {
   dues_required: boolean;
 }
 
+export interface Term {
+  id: string;
+  name: string;
+  academic_year: string | null;
+  start_date: string | null;
+  is_active: boolean;
+}
+
+export interface DuesPlan {
+  id: string;
+  term_id: string;
+  name: string;
+  coverage: PlanType;
+  base_amount: number;
+  late_amount: number | null;
+  increase_after_weeks: number | null;
+  increase_date_override: string | null;
+  base_checkout_url: string;
+  late_checkout_url: string | null;
+  is_active: boolean;
+  sort_order: number;
+}
+
 export interface CurrentTermMembership {
   id: string;
   unc_email: string;

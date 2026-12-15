@@ -5,16 +5,24 @@ import {
 } from '../lib/dashboardMetrics';
 import {
   addMemberPaymentEmail,
+  createDuesPlan,
+  createTerm,
+  deleteDuesPlan,
   fetchDashboardData,
   importDseRoster,
   invokeDueFlowSync,
   removeMemberPaymentEmail,
   resolveUnmatchedPayment,
+  setActiveTerm,
+  updateDuesPlan,
   updateDuesRequired,
   updateMemberDuesStatus,
+  updateTermStartDate,
+  type CreateTermInput,
   type DashboardData,
   type DseImportSummary,
   type DueFlowSyncSummary,
+  type DuesPlanInput,
 } from '../lib/membershipApi';
 import { requireSupabase } from '../lib/supabase';
 import type {
@@ -24,6 +32,7 @@ import type {
 } from '../types/database';
 import { DseImportPanel } from './DseImportPanel';
 import { MembersTable } from './MembersTable';
+import { TermsAndPricingPanel } from './TermsAndPricingPanel';
 import { ThemeToggle } from './ThemeToggle';
 import { UnmatchedPaymentsPanel } from './UnmatchedPaymentsPanel';
 
@@ -32,7 +41,7 @@ interface OfficerDashboardProps {
   onNavigateHome: () => void;
 }
 
-type RosterTab = 'exceptions' | 'all';
+type RosterTab = 'exceptions' | 'all' | 'terms';
 
 function formatTimestamp(iso: string | null): string {
   if (!iso) {
@@ -224,6 +233,42 @@ export function OfficerDashboard({
     await loadData();
   }
 
+  async function handleCreateTerm(input: CreateTermInput) {
+    await createTerm(input);
+    await loadData();
+  }
+
+  async function handleUpdateTermStartDate(
+    termId: string,
+    startDate: string | null,
+  ) {
+    await updateTermStartDate(termId, startDate);
+    await loadData();
+  }
+
+  async function handleSetActiveTerm(termId: string) {
+    await setActiveTerm(termId);
+    await loadData();
+  }
+
+  async function handleCreateDuesPlan(input: DuesPlanInput) {
+    await createDuesPlan(input);
+    await loadData();
+  }
+
+  async function handleUpdateDuesPlan(
+    planId: string,
+    input: Partial<DuesPlanInput>,
+  ) {
+    await updateDuesPlan(planId, input);
+    await loadData();
+  }
+
+  async function handleDeleteDuesPlan(planId: string) {
+    await deleteDuesPlan(planId);
+    await loadData();
+  }
+
   async function handleSignOut() {
     const supabase = requireSupabase();
     await supabase.auth.signOut();
@@ -386,6 +431,15 @@ export function OfficerDashboard({
             >
               All Members ({summary.totalMembers})
             </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'terms'}
+              className={`tab-btn ${activeTab === 'terms' ? 'is-active' : ''}`}
+              onClick={() => setActiveTab('terms')}
+            >
+              Terms &amp; Pricing ({data?.terms.length ?? 0})
+            </button>
           </div>
 
           {activeTab === 'all' && (
@@ -420,7 +474,7 @@ export function OfficerDashboard({
               onRemovePaymentEmail={handleRemovePaymentEmail}
             />
           </>
-        ) : (
+        ) : activeTab === 'all' ? (
           <MembersTable
             members={filteredAllMembers}
             mode="all"
@@ -432,6 +486,18 @@ export function OfficerDashboard({
             onUpdateDuesStatus={handleUpdateDuesStatus}
             onAddPaymentEmail={handleAddPaymentEmail}
             onRemovePaymentEmail={handleRemovePaymentEmail}
+          />
+        ) : (
+          <TermsAndPricingPanel
+            activeTermId={data?.settings.active_term_id ?? ''}
+            terms={data?.terms ?? []}
+            duesPlans={data?.duesPlans ?? []}
+            onCreateTerm={handleCreateTerm}
+            onUpdateTermStartDate={handleUpdateTermStartDate}
+            onSetActiveTerm={handleSetActiveTerm}
+            onCreateDuesPlan={handleCreateDuesPlan}
+            onUpdateDuesPlan={handleUpdateDuesPlan}
+            onDeleteDuesPlan={handleDeleteDuesPlan}
           />
         )}
       </section>

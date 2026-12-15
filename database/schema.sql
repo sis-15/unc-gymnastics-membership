@@ -1,5 +1,5 @@
 -- UNC Club Gymnastics — Membership Management System
--- Phase 2: Database Schema, Computed Eligibility View, Seed Data & RLS Policies
+-- Database Schema, Computed Eligibility View, Seed Data & RLS Policies
 -- Target: PostgreSQL / Supabase
 
 -- ============================================================================
@@ -22,10 +22,16 @@ CREATE TABLE IF NOT EXISTS public.members (
 CREATE TABLE IF NOT EXISTS public.terms (
   id TEXT PRIMARY KEY,
   name TEXT NOT NULL,
+  academic_year TEXT,
+  start_date DATE,
   is_active BOOLEAN NOT NULL DEFAULT false,
   CONSTRAINT terms_id_nonempty CHECK (btrim(id) <> ''),
   CONSTRAINT terms_name_nonempty CHECK (btrim(name) <> '')
 );
+
+-- Safe idempotent column additions for databases initialized before Terms & Pricing
+ALTER TABLE public.terms ADD COLUMN IF NOT EXISTS academic_year TEXT;
+ALTER TABLE public.terms ADD COLUMN IF NOT EXISTS start_date DATE;
 
 -- Per-term DSE compliance and club dues state for each member
 CREATE TABLE IF NOT EXISTS public.term_memberships (
@@ -47,6 +53,26 @@ CREATE TABLE IF NOT EXISTS public.term_memberships (
   CONSTRAINT term_memberships_amount_paid_check CHECK (
     amount_paid IS NULL OR amount_paid >= 0
   )
+);
+
+-- Per-term DueFlow pricing tiers & scheduled late-price checkout links
+CREATE TABLE IF NOT EXISTS public.dues_plans (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  term_id TEXT NOT NULL REFERENCES public.terms (id) ON DELETE CASCADE ON UPDATE CASCADE,
+  name TEXT NOT NULL,
+  coverage TEXT NOT NULL DEFAULT 'semester',
+  base_amount NUMERIC(10, 2) NOT NULL CHECK (base_amount >= 0),
+  late_amount NUMERIC(10, 2) CHECK (late_amount IS NULL OR late_amount >= 0),
+  increase_after_weeks INT CHECK (increase_after_weeks IS NULL OR increase_after_weeks >= 0),
+  increase_date_override DATE,
+  base_checkout_url TEXT NOT NULL,
+  late_checkout_url TEXT,
+  is_active BOOLEAN NOT NULL DEFAULT true,
+  sort_order INT NOT NULL DEFAULT 0,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  CONSTRAINT dues_plans_name_nonempty CHECK (btrim(name) <> ''),
+  CONSTRAINT dues_plans_coverage_check CHECK (coverage IN ('semester', 'annual')),
+  CONSTRAINT dues_plans_base_url_nonempty CHECK (btrim(base_checkout_url) <> '')
 );
 
 -- Single-row global application settings (id = 1 enforced)
@@ -97,6 +123,9 @@ CREATE INDEX IF NOT EXISTS idx_members_payment_emails_gin
 CREATE INDEX IF NOT EXISTS idx_term_memberships_term_id
   ON public.term_memberships (term_id);
 
+CREATE INDEX IF NOT EXISTS idx_dues_plans_term_sort
+  ON public.dues_plans (term_id, sort_order, created_at);
+
 CREATE INDEX IF NOT EXISTS idx_import_logs_created_at
   ON public.import_logs (created_at DESC);
 
@@ -108,9 +137,12 @@ CREATE INDEX IF NOT EXISTS idx_unmatched_payments_unresolved
 -- 3. SEED DATA
 -- ============================================================================
 
-INSERT INTO public.terms (id, name, is_active)
-VALUES ('2027-SPRING', 'Spring 2027', true)
-ON CONFLICT (id) DO NOTHING;
+INSERT INTO public.terms (id, name, academic_year, start_date, is_active)
+VALUES ('2027-SPRING', 'Spring 2027', '2026-2027', '2027-01-01', true)
+ON CONFLICT (id) DO UPDATE
+SET
+  academic_year = COALESCE(public.terms.academic_year, EXCLUDED.academic_year),
+  start_date = COALESCE(public.terms.start_date, EXCLUDED.start_date);
 
 INSERT INTO public.settings (id, active_term_id, dues_required)
 VALUES (1, '2027-SPRING', false)
@@ -151,11 +183,12 @@ REVOKE ALL ON public.current_term_memberships FROM anon;
 GRANT SELECT ON public.current_term_memberships TO authenticated;
 
 -- ============================================================================
--- 5. ROW LEVEL SECURITY (RLS)
+-- 5. ROW LEVEL SECURITY (RLS) & GRANTS
 -- ============================================================================
 
 ALTER TABLE public.members ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.terms ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.dues_plans ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.term_memberships ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.settings ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.import_logs ENABLE ROW LEVEL SECURITY;
@@ -173,6 +206,14 @@ CREATE POLICY "Authenticated users full access on members"
 DROP POLICY IF EXISTS "Authenticated users full access on terms" ON public.terms;
 CREATE POLICY "Authenticated users full access on terms"
   ON public.terms
+  FOR ALL
+  TO authenticated
+  USING (true)
+  WITH CHECK (true);
+
+DROP POLICY IF EXISTS "Authenticated users full access on dues_plans" ON public.dues_plans;
+CREATE POLICY "Authenticated users full access on dues_plans"
+  ON public.dues_plans
   FOR ALL
   TO authenticated
   USING (true)
@@ -210,7 +251,7 @@ CREATE POLICY "Authenticated users full access on unmatched_payments"
   USING (true)
   WITH CHECK (true);
 
--- Public member landing page: anon may only SELECT settings (to read dues_required)
+-- Public member landing page: anon may read settings, terms, and active dues plans (zero PII)
 DROP POLICY IF EXISTS "Anon users can read settings" ON public.settings;
 CREATE POLICY "Anon users can read settings"
   ON public.settings
@@ -218,16 +259,31 @@ CREATE POLICY "Anon users can read settings"
   TO anon
   USING (true);
 
+DROP POLICY IF EXISTS "Anon users can read terms" ON public.terms;
+CREATE POLICY "Anon users can read terms"
+  ON public.terms
+  FOR SELECT
+  TO anon
+  USING (true);
+
+DROP POLICY IF EXISTS "Anon users can read active dues_plans" ON public.dues_plans;
+CREATE POLICY "Anon users can read active dues_plans"
+  ON public.dues_plans
+  FOR SELECT
+  TO anon
+  USING (is_active = true);
+
 -- Allow anon and authenticated roles to use the public schema
 GRANT USAGE ON SCHEMA public TO anon, authenticated;
 
--- Public member page only needs SELECT on settings
-GRANT SELECT ON public.settings TO anon;
+-- Public member page needs SELECT on settings, terms, and active dues_plans
+GRANT SELECT ON public.settings, public.terms, public.dues_plans TO anon;
 
--- Officers (authenticated) need full read/write on all 6 tables + the view
+-- Officers (authenticated) need full read/write on all tables + the view
 GRANT SELECT, INSERT, UPDATE, DELETE ON
   public.members,
   public.terms,
+  public.dues_plans,
   public.term_memberships,
   public.settings,
   public.import_logs,
@@ -235,15 +291,13 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON
 TO authenticated;
 
 GRANT SELECT ON public.current_term_memberships TO authenticated;
-
--- Ensure inserts work if any table uses a sequence
 GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO authenticated;
 
 GRANT USAGE ON SCHEMA public TO service_role;
-
 GRANT SELECT, INSERT, UPDATE, DELETE ON
   public.members,
   public.terms,
+  public.dues_plans,
   public.term_memberships,
   public.settings,
   public.import_logs,
@@ -252,10 +306,3 @@ TO service_role;
 
 GRANT SELECT ON public.current_term_memberships TO service_role;
 GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO service_role;
-
-ALTER TABLE public.terms
-ADD COLUMN IF NOT EXISTS start_date DATE;
-
-UPDATE public.terms
-SET start_date = '2027-01-01'
-WHERE id = (SELECT active_term_id FROM public.settings LIMIT 1);
