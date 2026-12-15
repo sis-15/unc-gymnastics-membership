@@ -1,7 +1,10 @@
 export {
   buildDueFlowMemberEmailMap,
   normalizeDueFlowPayment,
+  normalizeDueFlowStoreOrder,
+  reconcileDueFlowAll,
   reconcileDueFlowPayments,
+  reconcileDueFlowStoreOrders,
   type DueFlowPlanType,
   type DueFlowReconcileResult,
   type MatchedDueFlowPayment,

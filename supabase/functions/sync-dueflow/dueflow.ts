@@ -5,6 +5,7 @@ export interface NormalizedDueFlowPayment {
   member_id: string | null;
   payer_email: string;
   unc_email_input: string | null;
+  candidate_emails?: string[];
   amount_paid: number | null;
   plan_type: DueFlowPlanType | null;
   paid_at: string;
@@ -51,6 +52,7 @@ const PAID_STATUSES = new Set([
 ]);
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const UNC_DOMAIN_EMAIL_REGEX = /^[^\s@]+@(?:[a-z0-9-]+\.)*unc\.edu$/i;
 const UNC_FIELD_KEY_REGEX = /unc.*email|unc_email|uncemail/i;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -65,6 +67,10 @@ function normalizeEmail(value: unknown): string | null {
   return EMAIL_REGEX.test(trimmed) ? trimmed : null;
 }
 
+function isUncEmail(email: string | null): email is string {
+  return email !== null && UNC_DOMAIN_EMAIL_REGEX.test(email);
+}
+
 function normalizeId(value: unknown): string | null {
   if (typeof value === 'string') {
     const trimmed = value.trim();
@@ -77,7 +83,13 @@ function normalizeId(value: unknown): string | null {
 }
 
 function parseAmount(raw: Record<string, unknown>): number | null {
-  const centFields = [raw.amount_in_cents, raw.amount_cents, raw.amountInCents];
+  const centFields = [
+    raw.total_in_cents,
+    raw.totalInCents,
+    raw.amount_in_cents,
+    raw.amount_cents,
+    raw.amountInCents,
+  ];
   for (const centVal of centFields) {
     if (
       typeof centVal === 'number' &&
@@ -92,7 +104,10 @@ function parseAmount(raw: Record<string, unknown>): number | null {
     raw.amount,
     raw.amount_paid,
     raw.amountPaid,
+    raw.total_amount,
+    raw.totalAmount,
     raw.total,
+    raw.subtotal,
     raw.amount_received,
     raw.net_amount,
   ];
@@ -128,6 +143,8 @@ function parsePaidAt(raw: Record<string, unknown>): string | null {
   const candidates = [
     raw.paidAt,
     raw.paid_at,
+    raw.completedAt,
+    raw.completed_at,
     raw.createdAt,
     raw.created_at,
     raw.timestamp,
@@ -146,14 +163,20 @@ function parsePaidAt(raw: Record<string, unknown>): string | null {
 
 function extractPayerEmail(raw: Record<string, unknown>): string | null {
   const directCandidates: unknown[] = [
-    raw.payer_email,
-    raw.payerEmail,
-    raw.email,
-    raw.customer_email,
+    raw.buyerEmail,
+    raw.buyer_email,
     raw.customerEmail,
+    raw.customer_email,
+    raw.payerEmail,
+    raw.payer_email,
+    raw.email,
+    raw.receiptEmail,
     raw.receipt_email,
   ];
 
+  if (isRecord(raw.buyer)) {
+    directCandidates.push(raw.buyer.email);
+  }
   if (isRecord(raw.customer)) {
     directCandidates.push(raw.customer.email);
   }
@@ -162,6 +185,9 @@ function extractPayerEmail(raw: Record<string, unknown>): string | null {
   }
   if (isRecord(raw.member)) {
     directCandidates.push(raw.member.email);
+  }
+  if (isRecord(raw.billingDetails)) {
+    directCandidates.push(raw.billingDetails.email);
   }
   if (isRecord(raw.billing_details)) {
     directCandidates.push(raw.billing_details.email);
@@ -177,63 +203,122 @@ function extractPayerEmail(raw: Record<string, unknown>): string | null {
   return null;
 }
 
-function findUncEmailInMap(obj: Record<string, unknown>): string | null {
-  for (const [key, val] of Object.entries(obj)) {
-    if (UNC_FIELD_KEY_REGEX.test(key)) {
+function collectCustomFieldEntries(
+  container: unknown,
+  results: Array<{ key: string | null; email: string }>,
+): void {
+  if (Array.isArray(container)) {
+    for (const item of container) {
+      if (!isRecord(item)) {
+        continue;
+      }
+      const key =
+        [item.label, item.name, item.key, item.title, item.fieldName].find(
+          (v): v is string => typeof v === 'string',
+        ) ?? null;
+
+      const values = [
+        item.value,
+        item.answer,
+        item.response,
+        item.text,
+        item.email,
+      ];
+      for (const rawVal of values) {
+        const email = normalizeEmail(rawVal);
+        if (email) {
+          results.push({ key, email });
+        }
+      }
+    }
+    return;
+  }
+
+  if (isRecord(container)) {
+    for (const [key, val] of Object.entries(container)) {
       const email = normalizeEmail(val);
       if (email) {
-        return email;
+        results.push({ key, email });
       }
     }
   }
-  return null;
 }
 
-function extractCustomUncEmail(raw: Record<string, unknown>): string | null {
+function getOrderLineItems(raw: Record<string, unknown>): Record<string, unknown>[] {
+  const containers = [
+    raw.items,
+    raw.lineItems,
+    raw.line_items,
+    raw.orderItems,
+    raw.order_items,
+    raw.products,
+  ];
+
+  const items: Record<string, unknown>[] = [];
+  for (const container of containers) {
+    if (Array.isArray(container)) {
+      for (const item of container) {
+        if (isRecord(item)) {
+          items.push(item);
+        }
+      }
+    }
+  }
+  return items;
+}
+
+function extractCustomUncEmail(
+  raw: Record<string, unknown>,
+  options: { scanAnyUncEmailValue?: boolean; includeLineItems?: boolean } = {},
+): string | null {
   const direct =
     normalizeEmail(raw.unc_email) ?? normalizeEmail(raw.uncEmail);
   if (direct) {
     return direct;
   }
 
-  if (isRecord(raw.metadata)) {
-    const fromMeta = findUncEmailInMap(raw.metadata);
-    if (fromMeta) {
-      return fromMeta;
+  const entries: Array<{ key: string | null; email: string }> = [];
+  const containers: unknown[] = [
+    raw.customFields,
+    raw.custom_fields,
+    raw.fields,
+    raw.answers,
+    raw.responses,
+    raw.formResponses,
+    raw.metadata,
+  ];
+
+  if (options.includeLineItems) {
+    for (const lineItem of getOrderLineItems(raw)) {
+      containers.push(
+        lineItem.customFields,
+        lineItem.custom_fields,
+        lineItem.fields,
+        lineItem.answers,
+        lineItem.responses,
+        lineItem.formResponses,
+        lineItem.metadata,
+        lineItem.options,
+      );
     }
   }
 
-  const fieldContainers = [
-    raw.custom_fields,
-    raw.customFields,
-    raw.fields,
-    raw.answers,
-  ];
+  for (const container of containers) {
+    collectCustomFieldEntries(container, entries);
+  }
 
-  for (const container of fieldContainers) {
-    if (Array.isArray(container)) {
-      for (const item of container) {
-        if (!isRecord(item)) {
-          continue;
-        }
-        const label = [item.label, item.name, item.key, item.title].find(
-          (v): v is string => typeof v === 'string',
-        );
-        if (label && UNC_FIELD_KEY_REGEX.test(label)) {
-          const email =
-            normalizeEmail(item.value) ??
-            normalizeEmail(item.answer) ??
-            normalizeEmail(item.response);
-          if (email) {
-            return email;
-          }
-        }
+  if (options.scanAnyUncEmailValue) {
+    // Prefer any custom field value shaped like @unc.edu / @*.unc.edu
+    for (const entry of entries) {
+      if (isUncEmail(entry.email)) {
+        return entry.email;
       }
-    } else if (isRecord(container)) {
-      const fromMap = findUncEmailInMap(container);
-      if (fromMap) {
-        return fromMap;
-      }
+    }
+  }
+
+  for (const entry of entries) {
+    if (entry.key && UNC_FIELD_KEY_REGEX.test(entry.key)) {
+      return entry.email;
     }
   }
 
@@ -248,6 +333,7 @@ function extractPlanType(raw: Record<string, unknown>): DueFlowPlanType | null {
     raw.planName,
     raw.description,
     raw.title,
+    raw.name,
     raw.memo,
   ];
 
@@ -255,13 +341,26 @@ function extractPlanType(raw: Record<string, unknown>): DueFlowPlanType | null {
     candidates.push(raw.plan.type, raw.plan.name, raw.plan.interval);
   }
   if (isRecord(raw.product)) {
-    candidates.push(raw.product.name);
+    candidates.push(raw.product.name, raw.product.title);
   }
   if (isRecord(raw.item)) {
-    candidates.push(raw.item.name);
+    candidates.push(raw.item.name, raw.item.title);
   }
   if (isRecord(raw.metadata)) {
     candidates.push(raw.metadata.plan_type, raw.metadata.plan);
+  }
+
+  for (const lineItem of getOrderLineItems(raw)) {
+    candidates.push(
+      lineItem.name,
+      lineItem.title,
+      lineItem.description,
+      lineItem.productName,
+      lineItem.product_name,
+    );
+    if (isRecord(lineItem.product)) {
+      candidates.push(lineItem.product.name, lineItem.product.title);
+    }
   }
 
   for (const candidate of candidates) {
@@ -288,13 +387,29 @@ function isPaidPayment(raw: Record<string, unknown>): boolean {
   if (raw.refunded === true) {
     return false;
   }
-  if (typeof raw.amount_refunded === 'number' && raw.amount_refunded > 0) {
+  if (
+    (typeof raw.amount_refunded === 'number' && raw.amount_refunded > 0) ||
+    (typeof raw.amountRefunded === 'number' && raw.amountRefunded > 0)
+  ) {
     return false;
   }
 
-  const statusVal = raw.status ?? raw.payment_status ?? raw.state;
+  const paymentStatusVal = raw.paymentStatus ?? raw.payment_status;
+  if (typeof paymentStatusVal === 'string') {
+    const normalizedPaymentStatus = paymentStatusVal.trim().toLowerCase();
+    if (!PAID_STATUSES.has(normalizedPaymentStatus)) {
+      return false;
+    }
+  }
+
+  const statusVal =
+    raw.status ?? raw.orderStatus ?? raw.order_status ?? raw.state;
   if (typeof statusVal === 'string') {
     return PAID_STATUSES.has(statusVal.trim().toLowerCase());
+  }
+
+  if (typeof paymentStatusVal === 'string') {
+    return true;
   }
 
   return raw.paid === true;
@@ -319,6 +434,101 @@ function isBeforeCutoff(paidAtIso: string, termStartDate: string): boolean {
     return false;
   }
   return paidMs < cutoffMs;
+}
+
+function buildMemberEmailIndexes(members: readonly MemberLookupRow[]): {
+  byUncEmail: Set<string>;
+  byPaymentEmail: Map<string, string>;
+} {
+  const byUncEmail = new Set<string>();
+  const byPaymentEmail = new Map<string, string>();
+
+  for (const member of members) {
+    const primary = member.unc_email.trim().toLowerCase();
+    if (!primary) {
+      continue;
+    }
+    byUncEmail.add(primary);
+
+    for (const linked of member.payment_emails) {
+      const normalizedLinked = linked.trim().toLowerCase();
+      if (normalizedLinked && !byPaymentEmail.has(normalizedLinked)) {
+        byPaymentEmail.set(normalizedLinked, primary);
+      }
+    }
+  }
+
+  return { byUncEmail, byPaymentEmail };
+}
+
+function reconcileNormalizedItems(
+  rawItems: readonly unknown[],
+  normalizer: (raw: unknown) => NormalizedDueFlowPayment | null,
+  members: readonly MemberLookupRow[],
+): DueFlowReconcileResult {
+  const { byUncEmail, byPaymentEmail } = buildMemberEmailIndexes(members);
+  const matched: MatchedDueFlowPayment[] = [];
+  const unmatched: UnmatchedDueFlowPayment[] = [];
+  let skipped = 0;
+
+  for (const raw of rawItems) {
+    const normalized = normalizer(raw);
+    if (!normalized) {
+      skipped += 1;
+      continue;
+    }
+
+    const candidates = normalized.candidate_emails?.length
+      ? normalized.candidate_emails
+      : normalized.unc_email_input
+        ? [normalized.unc_email_input, normalized.payer_email]
+        : [normalized.payer_email];
+
+    let matchedEmail: string | null = null;
+    let matchedVia: 'unc_email' | 'payment_emails' | null = null;
+
+    for (const candidate of candidates) {
+      if (byUncEmail.has(candidate)) {
+        matchedEmail = candidate;
+        matchedVia = 'unc_email';
+        break;
+      }
+    }
+
+    if (!matchedEmail) {
+      for (const candidate of candidates) {
+        const linkedPrimary = byPaymentEmail.get(candidate);
+        if (linkedPrimary) {
+          matchedEmail = linkedPrimary;
+          matchedVia = 'payment_emails';
+          break;
+        }
+      }
+    }
+
+    if (matchedEmail && matchedVia) {
+      matched.push({
+        unc_email: matchedEmail,
+        matched_via: matchedVia,
+        payment: normalized,
+      });
+    } else {
+      unmatched.push({
+        dueflow_payment_id: normalized.dueflow_payment_id,
+        payer_email: normalized.payer_email,
+        amount_paid: normalized.amount_paid,
+        plan_type: normalized.plan_type,
+        paid_at: normalized.paid_at,
+      });
+    }
+  }
+
+  return {
+    processed: rawItems.length,
+    matched,
+    unmatched,
+    skipped,
+  };
 }
 
 /**
@@ -346,7 +556,7 @@ export function buildDueFlowMemberEmailMap(
 }
 
 /**
- * Defensively normalizes a raw DueFlow payment JSON record.
+ * Defensively normalizes a raw DueFlow payment JSON record (`/v1/payments`).
  * Resolves `memberId` via `memberEmailsById` when provided (keeping direct email fallbacks).
  * Returns null if the record is not paid or is older than `termStartDate`.
  */
@@ -405,92 +615,127 @@ export function normalizeDueFlowPayment(
 }
 
 /**
- * Matches normalized paid DueFlow payments against members:
- * 1) Checks `members.unc_email` first (using custom UNC email field, then payer_email).
- * 2) Falls back to `members.payment_emails`.
- * 3) Collects remaining records as unmatched payments.
+ * Normalizes a raw DueFlow Store order (`/v1/store/orders`).
+ * Email priority:
+ * 1. Any custom field value on the order or its line items looking like `@unc.edu`
+ * 2. Guest/buyer email on the order (`buyerEmail`, `customerEmail`, `email`, `buyer.email`)
+ * 3. `memberId` lookup in `/v1/members` map
+ */
+export function normalizeDueFlowStoreOrder(
+  raw: unknown,
+  optionsOrMap?: ReadonlyMap<string, string> | NormalizePaymentOptions,
+): NormalizedDueFlowPayment | null {
+  if (!isRecord(raw)) {
+    return null;
+  }
+
+  if (!isPaidPayment(raw)) {
+    return null;
+  }
+
+  const rawId = raw.id ?? raw.orderId ?? raw.order_id;
+  const orderId = normalizeId(rawId);
+  if (!orderId) {
+    return null;
+  }
+
+  const { memberEmailsById, termStartDate } = resolveOptions(optionsOrMap);
+  const parsedPaidAt = parsePaidAt(raw);
+
+  if (termStartDate) {
+    if (!parsedPaidAt || isBeforeCutoff(parsedPaidAt, termStartDate)) {
+      return null;
+    }
+  }
+
+  const customUncEmail = extractCustomUncEmail(raw, {
+    scanAnyUncEmailValue: true,
+    includeLineItems: true,
+  });
+  const buyerEmail = extractPayerEmail(raw);
+  const memberId = normalizeId(raw.memberId ?? raw.member_id);
+  const memberEmailFromMap = memberId
+    ? normalizeEmail(memberEmailsById?.get(memberId))
+    : null;
+
+  const candidateEmails: string[] = [];
+  for (const email of [customUncEmail, buyerEmail, memberEmailFromMap]) {
+    if (email && !candidateEmails.includes(email)) {
+      candidateEmails.push(email);
+    }
+  }
+
+  if (candidateEmails.length === 0) {
+    return null;
+  }
+
+  return {
+    dueflow_payment_id: orderId,
+    member_id: memberId,
+    payer_email: candidateEmails[0],
+    unc_email_input: customUncEmail,
+    candidate_emails: candidateEmails,
+    amount_paid: parseAmount(raw),
+    plan_type: extractPlanType(raw),
+    paid_at: parsedPaidAt ?? new Date().toISOString(),
+    paid_to_date: parseTimestamp(raw.paidToDate ?? raw.paid_to_date) ?? null,
+  };
+}
+
+/**
+ * Matches normalized paid DueFlow payments (`/v1/payments`) against members.
  */
 export function reconcileDueFlowPayments(
   rawPayments: readonly unknown[],
   members: readonly MemberLookupRow[],
   optionsOrMap?: ReadonlyMap<string, string> | NormalizePaymentOptions,
 ): DueFlowReconcileResult {
-  const byUncEmail = new Set<string>();
-  const byPaymentEmail = new Map<string, string>();
+  return reconcileNormalizedItems(
+    rawPayments,
+    (raw) => normalizeDueFlowPayment(raw, optionsOrMap),
+    members,
+  );
+}
 
-  for (const member of members) {
-    const primary = member.unc_email.trim().toLowerCase();
-    if (!primary) {
-      continue;
-    }
-    byUncEmail.add(primary);
+/**
+ * Matches normalized paid DueFlow Store orders (`/v1/store/orders`) against members.
+ */
+export function reconcileDueFlowStoreOrders(
+  rawOrders: readonly unknown[],
+  members: readonly MemberLookupRow[],
+  optionsOrMap?: ReadonlyMap<string, string> | NormalizePaymentOptions,
+): DueFlowReconcileResult {
+  return reconcileNormalizedItems(
+    rawOrders,
+    (raw) => normalizeDueFlowStoreOrder(raw, optionsOrMap),
+    members,
+  );
+}
 
-    for (const linked of member.payment_emails) {
-      const normalizedLinked = linked.trim().toLowerCase();
-      if (normalizedLinked && !byPaymentEmail.has(normalizedLinked)) {
-        byPaymentEmail.set(normalizedLinked, primary);
-      }
-    }
-  }
-
-  const matched: MatchedDueFlowPayment[] = [];
-  const unmatched: UnmatchedDueFlowPayment[] = [];
-  let skipped = 0;
-
-  for (const raw of rawPayments) {
-    const normalized = normalizeDueFlowPayment(raw, optionsOrMap);
-    if (!normalized) {
-      skipped += 1;
-      continue;
-    }
-
-    const candidates = normalized.unc_email_input
-      ? [normalized.unc_email_input, normalized.payer_email]
-      : [normalized.payer_email];
-
-    let matchedEmail: string | null = null;
-    let matchedVia: 'unc_email' | 'payment_emails' | null = null;
-
-    for (const candidate of candidates) {
-      if (byUncEmail.has(candidate)) {
-        matchedEmail = candidate;
-        matchedVia = 'unc_email';
-        break;
-      }
-    }
-
-    if (!matchedEmail) {
-      for (const candidate of candidates) {
-        const linkedPrimary = byPaymentEmail.get(candidate);
-        if (linkedPrimary) {
-          matchedEmail = linkedPrimary;
-          matchedVia = 'payment_emails';
-          break;
-        }
-      }
-    }
-
-    if (matchedEmail && matchedVia) {
-      matched.push({
-        unc_email: matchedEmail,
-        matched_via: matchedVia,
-        payment: normalized,
-      });
-    } else {
-      unmatched.push({
-        dueflow_payment_id: normalized.dueflow_payment_id,
-        payer_email: normalized.payer_email,
-        amount_paid: normalized.amount_paid,
-        plan_type: normalized.plan_type,
-        paid_at: normalized.paid_at,
-      });
-    }
-  }
+/**
+ * Reconciles both `/v1/payments` and `/v1/store/orders` into a single combined summary.
+ */
+export function reconcileDueFlowAll(
+  rawPayments: readonly unknown[],
+  rawStoreOrders: readonly unknown[],
+  members: readonly MemberLookupRow[],
+  optionsOrMap?: ReadonlyMap<string, string> | NormalizePaymentOptions,
+): DueFlowReconcileResult {
+  const paymentsResult = reconcileDueFlowPayments(
+    rawPayments,
+    members,
+    optionsOrMap,
+  );
+  const ordersResult = reconcileDueFlowStoreOrders(
+    rawStoreOrders,
+    members,
+    optionsOrMap,
+  );
 
   return {
-    processed: rawPayments.length,
-    matched,
-    unmatched,
-    skipped,
+    processed: paymentsResult.processed + ordersResult.processed,
+    matched: [...paymentsResult.matched, ...ordersResult.matched],
+    unmatched: [...paymentsResult.unmatched, ...ordersResult.unmatched],
+    skipped: paymentsResult.skipped + ordersResult.skipped,
   };
 }

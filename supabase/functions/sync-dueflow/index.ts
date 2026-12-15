@@ -1,12 +1,13 @@
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import {
   buildDueFlowMemberEmailMap,
-  reconcileDueFlowPayments,
+  reconcileDueFlowAll,
   type DueFlowPlanType,
   type MemberLookupRow,
 } from './dueflow.ts';
 
 const DUEFLOW_PAYMENTS_URL = 'https://api.dueflow.co/v1/payments';
+const DUEFLOW_STORE_ORDERS_URL = 'https://api.dueflow.co/v1/store/orders';
 const DUEFLOW_MEMBERS_URL = 'https://api.dueflow.co/v1/members';
 const MAX_PAGES = 50;
 
@@ -148,6 +149,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
       termsRes,
       membersRes,
       rawDueFlowPayments,
+      rawDueFlowStoreOrders,
       rawDueFlowMembers,
     ] = await Promise.all([
       adminClient
@@ -158,6 +160,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
       adminClient.from('terms').select('id, start_date'),
       adminClient.from('members').select('unc_email, payment_emails'),
       fetchPaginatedDueFlowEndpoint(DUEFLOW_PAYMENTS_URL, dueflowToken),
+      fetchPaginatedDueFlowEndpoint(DUEFLOW_STORE_ORDERS_URL, dueflowToken),
       fetchPaginatedDueFlowEndpoint(DUEFLOW_MEMBERS_URL, dueflowToken),
     ]);
 
@@ -190,10 +193,15 @@ Deno.serve(async (req: Request): Promise<Response> => {
     const members = (membersRes.data ?? []) as MemberLookupRow[];
     const memberEmailsById = buildDueFlowMemberEmailMap(rawDueFlowMembers);
 
-    const reconciled = reconcileDueFlowPayments(rawDueFlowPayments, members, {
-      memberEmailsById,
-      termStartDate: activeTermStartDate,
-    });
+    const reconciled = reconcileDueFlowAll(
+      rawDueFlowPayments,
+      rawDueFlowStoreOrders,
+      members,
+      {
+        memberEmailsById,
+        termStartDate: activeTermStartDate,
+      },
+    );
 
     // Deduplicate by (unc_email, term_id) so Postgres upsert never hits a row twice
     const termUpsertMap = new Map<
