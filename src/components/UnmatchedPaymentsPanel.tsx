@@ -71,13 +71,7 @@ export function UnmatchedPaymentsPanel({
   return (
     <div className="unmatched-section">
       <div className="unmatched-header">
-        <div>
-          <h3>Unmatched DueFlow Payments ({payments.length})</h3>
-          <p className="muted">
-            These payments could not be matched automatically. Link a payment to
-            a member to save their payer email and mark their dues as paid.
-          </p>
-        </div>
+        <h3>Unmatched DueFlow Payments ({payments.length})</h3>
       </div>
 
       {linkError && (
@@ -105,11 +99,15 @@ export function UnmatchedPaymentsPanel({
               return (
                 <tr key={payment.id}>
                   <td>
-                    <code className="status-code">{payment.payer_email}</code>
+                    <span className="tag-mono">{payment.payer_email}</span>
                   </td>
-                  <td>{formatAmount(payment.amount_paid)}</td>
+                  <td className="tabular-cell">
+                    {formatAmount(payment.amount_paid)}
+                  </td>
                   <td>{payment.plan_type ?? '—'}</td>
-                  <td>{formatPaidAt(payment.paid_at)}</td>
+                  <td className="tabular-cell">
+                    {formatPaidAt(payment.paid_at)}
+                  </td>
                   <td>
                     <div className="link-payment-controls">
                       <select

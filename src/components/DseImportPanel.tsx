@@ -45,9 +45,9 @@ export function DseImportPanel({
         <div>
           <h2>DSE Paste-to-Import</h2>
           <p className="muted">
-            Paste tab-separated rows copied from the DSE roster page for{' '}
-            <strong>{activeTermId}</strong>. Missing members are flagged{' '}
-            <code>not_present</code> and never deleted.
+            Tab-separated DSE roster for{' '}
+            <span className="tag-mono">{activeTermId}</span>. Absent members
+            are flagged <span className="tag-mono">not_present</span>.
           </p>
         </div>
       </div>
@@ -97,25 +97,24 @@ export function DseImportPanel({
               modified. Check the warnings below.
             </div>
           ) : (
-            <div className="summary-pills">
-              <span className="stat-pill">
-                Processed: <strong>{summary.processed}</strong>
+            <div className="summary-metrics">
+              <span className="metric-item">
+                Processed <strong>{summary.processed}</strong>
               </span>
-              <span className="stat-pill">
-                New: <strong>{summary.added}</strong>
+              <span className="metric-item">
+                New <strong>{summary.added}</strong>
               </span>
-              <span className="stat-pill">
-                Updated: <strong>{summary.updated}</strong>
+              <span className="metric-item">
+                Updated <strong>{summary.updated}</strong>
               </span>
-              <span className="stat-pill">
-                Status Changes: <strong>{summary.statusChanges.length}</strong>
+              <span className="metric-item">
+                Status Changes <strong>{summary.statusChanges.length}</strong>
               </span>
-              <span className="stat-pill">
-                Duplicates Skipped: <strong>{summary.duplicates}</strong>
+              <span className="metric-item">
+                Duplicates <strong>{summary.duplicates}</strong>
               </span>
-              <span className="stat-pill">
-                Missing From Import:{' '}
-                <strong>{summary.missingFromImport.length}</strong>
+              <span className="metric-item">
+                Missing <strong>{summary.missingFromImport.length}</strong>
               </span>
             </div>
           )}

@@ -1,14 +1,17 @@
 # UNC Club Gymnastics — Membership Management System
 
-A lightweight, exception-based membership management app that reconciles **DSE** (official registration and compliance) and **DueFlow** (club dues) into a single **Supabase** database, linking them with **TeamReach** through a public member landing page (`/`) and an authenticated officer dashboard (`/admin`).
+A lightweight, exception-based membership management system that reconciles **DSE** (official registration and compliance) and **DueFlow** (club dues) into a single **Supabase** database, connecting them with **TeamReach** through a public member check-in page (`/`) and an authenticated officer dashboard (`/admin`).
 
-See [SPEC.md](./SPEC.md) for full architecture, schema, and build phases.
+See [SPEC.md](./SPEC.md) for the full technical specification and schema details.
 
-## Tech Stack
+## Architecture & Tech Stack
 
-- **Frontend:** React, TypeScript, Vite (SPA hosted on Cloudflare Pages)
-- **Database & Auth:** Supabase (PostgreSQL + RLS + Supabase Auth for officers)
-- **Server-Side Logic:** Supabase Edge Functions (Deno/TypeScript for DueFlow API sync)
+- **Frontend:** React + TypeScript + Vite SPA hosted on **Cloudflare Pages**.
+  - **Code Splitting:** `/` loads only the lightweight public check-in view (reading `settings` and active `dues_plans` directly via the PostgREST anon endpoint). `/admin` (`AdminRoute`) and all Supabase Auth, DSE importer, DueFlow sync, and management UIs are lazy-loaded via `React.lazy()` and `<Suspense>` so students never download admin code.
+  - **Zero-Flash Dark Mode & Assets:** System-aware dark mode (`localStorage` + `prefers-color-scheme`) applied via a pre-render `<script>` in `index.html`, native system font stack, inline SVGs, and a custom Carolina Blue (`#4B9CD3`) gymnastics favicon (`public/favicon.svg`).
+- **Database & Auth:** **Supabase** (PostgreSQL with Row Level Security + Supabase Auth for officers).
+  - **Terms & Links:** Terms are strictly per-semester (`2027-SPRING`, `2027-FALL`, etc.). **DueFlow** is the single source of truth for pricing; `/admin` manages active terms and checkout links only.
+- **Server-Side Sync:** **Supabase Edge Function** (`supabase/functions/sync-dueflow/`) running on Deno.
 
 ## Local Development
 
@@ -23,21 +26,28 @@ See [SPEC.md](./SPEC.md) for full architecture, schema, and build phases.
    ```bash
    npm run dev
    ```
-4. Run typecheck/build and linter:
+4. Run tests, linter, and production build:
    ```bash
-   npm run build
+   npm test
    npm run lint
+   npm run build
    ```
 
 ## Security & Data Rules
 
 - **Minimal PII:** Only `unc_email`, `name`, `payment_emails`, `dse_status`, and `dues_status` are stored. Never store PIDs, waivers, phone numbers, emergency contacts, gender, CPR certs, or DSE role flags (`D`, `SO`).
-- **No Frontend Secrets:** Never place the DueFlow Bearer token (`DUEFLOW_API_TOKEN`) or Supabase `service_role` key in Vite environment variables or frontend code.
-- **No Hard Deletes on Sync:** Members missing from a DSE paste are marked `not_present` for officer review rather than deleted.
+- **No Frontend Secrets:** Never place `DUEFLOW_API_TOKEN` or the Supabase `service_role` key in Vite environment variables or frontend code.
+- **No Hard Deletes on Sync:** Members missing from an idempotent DSE paste are flagged `not_present` for officer review rather than deleted.
+- **RLS Enforcement:** Authenticated officers have full read/write access; `anon` may only `SELECT` non-PII `settings`, `terms`, and active `dues_plans` (`is_active = true`).
 
 ## Deploying the DueFlow Edge Function
 
-The `sync-dueflow` Edge Function runs server-side in Supabase Deno and keeps the DueFlow API token out of the browser bundle.
+The `sync-dueflow` Edge Function runs server-side in Supabase Deno, keeps `DUEFLOW_API_TOKEN` out of the browser bundle, and reconciles both `GET /v1/payments` and `GET /v1/store/orders` (using `/v1/members` for `memberId` lookups and `terms.start_date` to filter out prior-term charges).
+
+Your DueFlow API token requires the following scopes:
+- `payments:read`
+- `members:read`
+- `store:read`
 
 1. Link your local repository to your Supabase project (one time):
    ```bash
@@ -54,16 +64,16 @@ The `sync-dueflow` Edge Function runs server-side in Supabase Deno and keeps the
 
 ## Future Officer Handoff
 
-When transitioning club officers each year or semester, complete the following handoff checklist:
+When transitioning club officers each semester or year, complete this checklist:
 
 1. **Account & Access Transfer**
    - **GitHub:** Add incoming officers as maintainers/admins on the club repository and remove graduated officers.
-   - **Supabase:** Transfer or add incoming officers to the Supabase organization/project, and create/rotate officer login accounts in Supabase Auth.
-   - **Cloudflare Pages:** Grant incoming officers access to the Cloudflare Pages project and verify `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` environment variables.
-   - **DueFlow & TeamReach:** Transfer admin ownership in DueFlow (confirm the custom **UNC Email** checkout field stays enabled) and TeamReach (keep admin approval enabled).
+   - **Supabase:** Transfer or add incoming officers to the Supabase project and create/rotate officer accounts in Supabase Auth.
+   - **Cloudflare Pages:** Grant incoming officers access to the Cloudflare Pages project and verify `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY`.
+   - **DueFlow & TeamReach:** Transfer admin ownership in DueFlow (ensure the custom **UNC Email** checkout field stays enabled and API token scopes include `payments:read`, `members:read`, `store:read`) and TeamReach (keep admin approval enabled).
 2. **Secret Rotation**
-   - Rotate `DUEFLOW_API_TOKEN` in Supabase Edge Function secrets if an outgoing officer had direct access.
-3. **Start-of-Term Routine**
-   - Add and activate the new term (e.g., `2027-SPRING`) in the database `terms` / `settings.active_term_id`.
-   - Set `dues_required` to `false` during open gym, then toggle it to `true` in `/admin` once dues collection opens.
-   - Run a DSE copy/paste import and DueFlow sync regularly to resolve exceptions (`not_present` or unmatched payment emails).
+   - Rotate `DUEFLOW_API_TOKEN` via `supabase secrets set` if an outgoing officer had direct access.
+3. **Start-of-Semester Routine**
+   - In `/admin` → **Terms & Links**, add the new semester term (e.g., `2027-FALL`) with its `start_date`, add/verify its DueFlow checkout link(s), and click **Set Active**.
+   - Keep `dues_required` off during open gym, then toggle it on in `/admin` once dues collection opens.
+   - Run DSE copy/paste imports and **Sync DueFlow** regularly to resolve exceptions (`not_present` or unmatched payment emails).

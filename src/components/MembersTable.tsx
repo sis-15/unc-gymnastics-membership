@@ -142,20 +142,25 @@ export function MembersTable({
                 </td>
 
                 <td>
-                  <div className="badge-group">
+                  <div className="status-stack">
                     {member.is_active ? (
-                      <span className="badge badge-active">Active</span>
+                      <span className="status-indicator status-active">
+                        <span className="status-dot" aria-hidden="true" />
+                        Active
+                      </span>
                     ) : badges.length > 0 ? (
                       badges.map((badge) => (
                         <span
                           key={badge.kind}
-                          className={`badge badge-${badge.kind}`}
+                          className={`status-indicator status-${badge.kind}`}
                         >
+                          <span className="status-dot" aria-hidden="true" />
                           {badge.label}
                         </span>
                       ))
                     ) : (
-                      <span className="badge badge-dse_incomplete">
+                      <span className="status-indicator status-dse_incomplete">
+                        <span className="status-dot" aria-hidden="true" />
                         {mode === 'exceptions' ? 'Needs review' : 'Inactive'}
                       </span>
                     )}
@@ -163,7 +168,7 @@ export function MembersTable({
                 </td>
 
                 <td>
-                  <code className="status-code">{member.dse_status}</code>
+                  <span className="tag-mono">{member.dse_status}</span>
                 </td>
 
                 <td>

@@ -83,34 +83,39 @@ export function MemberLandingPage({
             <span className="eyebrow">UNC Club Gymnastics</span>
             <ThemeToggle />
           </div>
-          <h1>Practice &amp; Membership Checklist</h1>
-          <p className="muted">
-            Complete these 3 quick steps before attending practice so officers
-            can verify your eligibility.
-          </p>
+          <h1>Practice Check-In</h1>
 
           {isLoadingSettings && (
-            <div className="hero-status hero-status-loading">
-              Checking current club dues status…
+            <div className="hero-status">
+              <span className="status-indicator status-inactive">
+                <span className="status-dot" aria-hidden="true" />
+                Checking dues status…
+              </span>
             </div>
           )}
 
           {isOpenGym && (
-            <div className="hero-status hero-status-opengym">
-              Open Gym — Dues Not Required Yet
+            <div className="hero-status">
+              <span className="status-indicator status-active">
+                <span className="status-dot" aria-hidden="true" />
+                Open Gym — Dues Not Required Yet
+              </span>
             </div>
           )}
 
           {duesRequired === true && (
-            <div className="hero-status hero-status-required">
-              Active Term — DSE &amp; Club Dues Required
+            <div className="hero-status">
+              <span className="status-indicator status-info">
+                <span className="status-dot" aria-hidden="true" />
+                Active Term — DSE &amp; Club Dues Required
+              </span>
             </div>
           )}
 
           {settingsFallback && (
             <p className="landing-fallback-note">
-              Unable to reach club settings right now; ask an officer at
-              practice if dues are currently required.
+              Unable to load club settings; confirm dues status with an officer
+              at practice.
             </p>
           )}
         </header>
@@ -123,12 +128,14 @@ export function MemberLandingPage({
             <div className="step-body">
               <div className="step-heading">
                 <h2>Register &amp; Sign Waiver</h2>
-                <span className="badge badge-required">Required</span>
+                <span className="status-indicator status-info">
+                  <span className="status-dot" aria-hidden="true" />
+                  Required
+                </span>
               </div>
               <p className="muted">
-                Join our roster on UNC Sport Clubs&apos; DSE portal and sign the
-                liability waiver with your UNC email address. Your DSE status
-                must show <strong>Approved-Active</strong>.
+                Join the DSE roster with your UNC email and sign the waiver.
+                Status must show <strong>Approved-Active</strong>.
               </p>
               <div className="step-actions">
                 <a
@@ -153,34 +160,34 @@ export function MemberLandingPage({
               <div className="step-heading">
                 <h2>Pay Club Dues</h2>
                 {isLoadingSettings ? (
-                  <span className="badge badge-neutral">Checking…</span>
+                  <span className="status-indicator status-inactive">
+                    <span className="status-dot" aria-hidden="true" />
+                    Checking…
+                  </span>
                 ) : isOpenGym ? (
-                  <span className="badge badge-optional">
-                    Optional · Open Gym — Dues Not Required Yet
+                  <span className="status-indicator status-active">
+                    <span className="status-dot" aria-hidden="true" />
+                    Optional · Open Gym
                   </span>
                 ) : (
-                  <span className="badge badge-required">Required</span>
+                  <span className="status-indicator status-info">
+                    <span className="status-dot" aria-hidden="true" />
+                    Required
+                  </span>
                 )}
               </div>
 
               {isOpenGym ? (
                 <p className="muted">
-                  Dues are optional during open gym. Once dues collection opens
-                  for the semester, pay via DueFlow using your UNC email.
+                  Dues are optional during open gym. Pay on DueFlow once dues
+                  collection opens for the semester.
                 </p>
               ) : (
-                <>
-                  <p className="muted">
-                    Pay semester or annual club dues through DueFlow to complete
-                    your active membership.
-                  </p>
-                  <div className="step-callout">
-                    <strong>Important:</strong> Enter your{' '}
-                    <strong>UNC email</strong> (<code>@unc.edu</code>) in the
-                    DueFlow checkout field so your payment automatically matches
-                    your roster record.
-                  </div>
-                </>
+                <div className="step-callout">
+                  Enter your <strong>UNC email</strong> (
+                  <span className="tag-mono">@unc.edu</span>) at DueFlow
+                  checkout so your payment links to your roster profile.
+                </div>
               )}
 
               <div className="step-actions">
@@ -208,25 +215,27 @@ export function MemberLandingPage({
             <div className="step-body">
               <div className="step-heading">
                 <h2>Join TeamReach</h2>
-                <span className="badge badge-required">Required</span>
+                <span className="status-indicator status-info">
+                  <span className="status-dot" aria-hidden="true" />
+                  Required
+                </span>
               </div>
               <p className="muted">
-                Download or open the TeamReach app and request to join our group
-                using the code below. Officers will approve your request once
-                your eligibility is verified.
+                Request to join with the code below. Officers approve requests
+                once your eligibility is verified.
               </p>
 
               <div className="code-box">
                 <div>
-                  <span className="code-label">TeamReach Group Code</span>
-                  <code className="group-code">{clubLinks.teamReachCode}</code>
+                  <span className="code-label">Group Code</span>
+                  <span className="group-code">{clubLinks.teamReachCode}</span>
                 </div>
                 <button
                   type="button"
                   className="btn btn-secondary btn-small"
                   onClick={handleCopyCode}
                 >
-                  {copiedCode ? 'Copied!' : 'Copy Code'}
+                  {copiedCode ? 'Copied' : 'Copy Code'}
                 </button>
               </div>
 

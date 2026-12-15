@@ -292,7 +292,9 @@ export function OfficerDashboard({
           <div className="title-row">
             <h1>Officer Dashboard</h1>
             {data?.settings.active_term_id && (
-              <span className="term-pill">{data.settings.active_term_id}</span>
+              <span className="tag-mono tag-term">
+                {data.settings.active_term_id}
+              </span>
             )}
           </div>
         </div>

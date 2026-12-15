@@ -34,6 +34,26 @@ interface PlanEditDraft {
   is_active: boolean;
 }
 
+function ExternalLinkIcon() {
+  return (
+    <svg
+      width="12"
+      height="12"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" />
+      <polyline points="15 3 21 3 21 9" />
+      <line x1="10" y1="14" x2="21" y2="3" />
+    </svg>
+  );
+}
+
 export function TermsAndLinksPanel({
   activeTermId,
   terms,
@@ -49,23 +69,19 @@ export function TermsAndLinksPanel({
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
-  // Add Term form
   const [newTermId, setNewTermId] = useState('');
   const [newTermName, setNewTermName] = useState('');
   const [newTermYear, setNewTermYear] = useState('');
   const [newTermStartDate, setNewTermStartDate] = useState('');
 
-  // Inline Term editing
   const [editingTermId, setEditingTermId] = useState<string | null>(null);
   const [termDraft, setTermDraft] = useState<TermEditDraft | null>(null);
 
-  // Add Dues Link form
   const [newLinkName, setNewLinkName] = useState('');
   const [newLinkCoverage, setNewLinkCoverage] = useState<PlanType>('semester');
   const [newLinkUrl, setNewLinkUrl] = useState('');
   const [newLinkActive, setNewLinkActive] = useState(true);
 
-  // Inline Dues Link editing
   const [editingPlanId, setEditingPlanId] = useState<string | null>(null);
   const [planDraft, setPlanDraft] = useState<PlanEditDraft | null>(null);
 
@@ -146,7 +162,7 @@ export function TermsAndLinksPanel({
 
   async function handleActivateTerm(term: Term) {
     const confirmed = window.confirm(
-      `Switch active term to ${term.name} (${term.id})? The Officer Dashboard, DSE imports, DueFlow sync, and student check-in page will immediately target this term.`,
+      `Switch active term to ${term.name} (${term.id})? The Officer Dashboard, DSE imports, DueFlow sync, and check-in page will immediately target this term.`,
     );
     if (!confirmed) {
       return;
@@ -222,7 +238,7 @@ export function TermsAndLinksPanel({
   }
 
   return (
-    <div className="terms-pricing-stack">
+    <div className="terms-links-stack">
       {errorMessage && (
         <div className="alert alert-error" role="alert">
           {errorMessage}
@@ -230,15 +246,9 @@ export function TermsAndLinksPanel({
       )}
 
       {/* Term Manager */}
-      <section className="subsection">
+      <section className="subsection-flat">
         <div className="subsection-header">
-          <div>
-            <h3>Term Manager</h3>
-            <p className="muted">
-              Manage academic terms, edit display details or start dates (used
-              for DueFlow payment cutoffs), and switch the active term.
-            </p>
-          </div>
+          <h3>Terms</h3>
         </div>
 
         <div className="table-scroll">
@@ -250,7 +260,7 @@ export function TermsAndLinksPanel({
                 <th>Academic Year</th>
                 <th>Start Date</th>
                 <th>Status</th>
-                <th>Actions</th>
+                <th className="th-actions">Actions</th>
               </tr>
             </thead>
             <tbody>
@@ -261,7 +271,7 @@ export function TermsAndLinksPanel({
                 return (
                   <tr key={term.id}>
                     <td>
-                      <code>{term.id}</code>
+                      <span className="tag-mono">{term.id}</span>
                     </td>
 
                     <td>
@@ -281,7 +291,7 @@ export function TermsAndLinksPanel({
                       )}
                     </td>
 
-                    <td>
+                    <td className="tabular-cell">
                       {isEditing ? (
                         <input
                           type="text"
@@ -301,7 +311,7 @@ export function TermsAndLinksPanel({
                       )}
                     </td>
 
-                    <td>
+                    <td className="tabular-cell">
                       {isEditing ? (
                         <input
                           type="date"
@@ -322,12 +332,18 @@ export function TermsAndLinksPanel({
 
                     <td>
                       {isActive ? (
-                        <span className="badge badge-active">Active Term</span>
+                        <span className="status-indicator status-active">
+                          <span className="status-dot" aria-hidden="true" />
+                          Active
+                        </span>
                       ) : (
                         <button
                           type="button"
-                          className="btn btn-small btn-secondary"
-                          disabled={busyKey === `activate-${term.id}` || Boolean(isEditing)}
+                          className="btn-ghost btn-ghost-primary"
+                          disabled={
+                            busyKey === `activate-${term.id}` ||
+                            Boolean(isEditing)
+                          }
                           onClick={() => handleActivateTerm(term)}
                         >
                           Set Active
@@ -335,13 +351,13 @@ export function TermsAndLinksPanel({
                       )}
                     </td>
 
-                    <td>
+                    <td className="td-actions">
                       <div className="row-actions">
                         {isEditing ? (
                           <>
                             <button
                               type="button"
-                              className="btn btn-small btn-primary"
+                              className="btn-ghost btn-ghost-primary"
                               disabled={busyKey === `save-term-${term.id}`}
                               onClick={() => handleSaveTerm(term.id)}
                             >
@@ -351,7 +367,7 @@ export function TermsAndLinksPanel({
                             </button>
                             <button
                               type="button"
-                              className="btn btn-small btn-secondary"
+                              className="btn-ghost"
                               disabled={busyKey === `save-term-${term.id}`}
                               onClick={() => {
                                 setEditingTermId(null);
@@ -364,7 +380,7 @@ export function TermsAndLinksPanel({
                         ) : (
                           <button
                             type="button"
-                            className="btn btn-small btn-secondary"
+                            className="btn-ghost"
                             onClick={() => startEditTerm(term)}
                           >
                             Edit
@@ -379,7 +395,7 @@ export function TermsAndLinksPanel({
           </table>
         </div>
 
-        <form className="add-term-form" onSubmit={handleCreateTerm}>
+        <form className="inline-add-block" onSubmit={handleCreateTerm}>
           <h4>Add Term</h4>
           <div className="compact-term-grid">
             <label className="field">
@@ -433,43 +449,39 @@ export function TermsAndLinksPanel({
       </section>
 
       {/* Dues Checkout Links Manager */}
-      <section className="subsection">
-        <div className="subsection-header plans-header">
+      <section className="subsection-flat">
+        <div className="plans-header">
           <div>
             <h3>Dues Checkout Links</h3>
             <p className="muted">
-              Manage DueFlow checkout links for{' '}
-              <strong>{selectedTerm?.name ?? effectiveSelectedTermId}</strong>.
-              DueFlow controls all pricing and late-fee schedules.
+              DueFlow links for{' '}
+              <strong>{selectedTerm?.name ?? effectiveSelectedTermId}</strong>
             </p>
           </div>
 
-          <div className="plans-toolbar">
-            <select
-              aria-label="Select term for dues links"
-              className="dues-select"
-              value={effectiveSelectedTermId}
-              onChange={(e) => {
-                setSelectedTermId(e.target.value);
-                setEditingPlanId(null);
-                setPlanDraft(null);
-              }}
-            >
-              {terms.map((term) => (
-                <option key={term.id} value={term.id}>
-                  {term.name} ({term.id})
-                  {term.id === activeTermId ? ' — Active' : ''}
-                </option>
-              ))}
-            </select>
-          </div>
+          <select
+            aria-label="Select term for dues links"
+            className="dues-select"
+            value={effectiveSelectedTermId}
+            onChange={(e) => {
+              setSelectedTermId(e.target.value);
+              setEditingPlanId(null);
+              setPlanDraft(null);
+            }}
+          >
+            {terms.map((term) => (
+              <option key={term.id} value={term.id}>
+                {term.name} ({term.id})
+                {term.id === activeTermId ? ' — Active' : ''}
+              </option>
+            ))}
+          </select>
         </div>
 
         {plansForSelectedTerm.length === 0 ? (
           <p className="empty-state">
-            No DueFlow links configured for {effectiveSelectedTermId} yet. The
-            public check-in page falls back to the default link in{' '}
-            <code>clubLinks.ts</code>.
+            No links configured for {effectiveSelectedTermId}. Default{' '}
+            <span className="tag-mono">clubLinks.ts</span> fallback is active.
           </p>
         ) : (
           <div className="table-scroll">
@@ -480,7 +492,7 @@ export function TermsAndLinksPanel({
                   <th>Coverage</th>
                   <th>Checkout URL</th>
                   <th>Status</th>
-                  <th>Actions</th>
+                  <th className="th-actions">Actions</th>
                 </tr>
               </thead>
               <tbody>
@@ -526,9 +538,7 @@ export function TermsAndLinksPanel({
                             <option value="annual">annual</option>
                           </select>
                         ) : (
-                          <span className="badge badge-required">
-                            {plan.coverage}
-                          </span>
+                          <span className="tag-mono">{plan.coverage}</span>
                         )}
                       </td>
 
@@ -548,9 +558,18 @@ export function TermsAndLinksPanel({
                             required
                           />
                         ) : (
-                          <code className="url-code">
-                            {plan.base_checkout_url}
-                          </code>
+                          <a
+                            href={plan.base_checkout_url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="checkout-url-link"
+                            title={plan.base_checkout_url}
+                          >
+                            <span className="checkout-url-text">
+                              {plan.base_checkout_url}
+                            </span>
+                            <ExternalLinkIcon />
+                          </a>
                         )}
                       </td>
 
@@ -571,24 +590,25 @@ export function TermsAndLinksPanel({
                           </label>
                         ) : (
                           <span
-                            className={`badge ${
+                            className={`status-indicator ${
                               plan.is_active
-                                ? 'badge-active'
-                                : 'badge-neutral'
+                                ? 'status-active'
+                                : 'status-inactive'
                             }`}
                           >
+                            <span className="status-dot" aria-hidden="true" />
                             {plan.is_active ? 'Active' : 'Inactive'}
                           </span>
                         )}
                       </td>
 
-                      <td>
+                      <td className="td-actions">
                         <div className="row-actions">
                           {isEditing ? (
                             <>
                               <button
                                 type="button"
-                                className="btn btn-small btn-primary"
+                                className="btn-ghost btn-ghost-primary"
                                 disabled={busyKey === `save-plan-${plan.id}`}
                                 onClick={() => handleSavePlan(plan.id)}
                               >
@@ -598,7 +618,7 @@ export function TermsAndLinksPanel({
                               </button>
                               <button
                                 type="button"
-                                className="btn btn-small btn-secondary"
+                                className="btn-ghost"
                                 disabled={busyKey === `save-plan-${plan.id}`}
                                 onClick={() => {
                                   setEditingPlanId(null);
@@ -612,14 +632,14 @@ export function TermsAndLinksPanel({
                             <>
                               <button
                                 type="button"
-                                className="btn btn-small btn-secondary"
+                                className="btn-ghost"
                                 onClick={() => startEditPlan(plan)}
                               >
                                 Edit
                               </button>
                               <button
                                 type="button"
-                                className="btn btn-small btn-secondary"
+                                className="btn-ghost"
                                 disabled={busyKey === `toggle-plan-${plan.id}`}
                                 onClick={() => handleTogglePlanActive(plan)}
                               >
@@ -627,7 +647,7 @@ export function TermsAndLinksPanel({
                               </button>
                               <button
                                 type="button"
-                                className="btn btn-small btn-danger"
+                                className="btn-ghost btn-ghost-danger"
                                 disabled={busyKey === `delete-plan-${plan.id}`}
                                 onClick={() => handleDeletePlan(plan)}
                               >
@@ -645,8 +665,8 @@ export function TermsAndLinksPanel({
           </div>
         )}
 
-        <form className="add-term-form" onSubmit={handleCreateLink}>
-          <h4>Add Dues Link for {effectiveSelectedTermId}</h4>
+        <form className="inline-add-block" onSubmit={handleCreateLink}>
+          <h4>Add Dues Link</h4>
           <div className="compact-link-grid">
             <label className="field">
               <span>Name</span>
@@ -689,7 +709,7 @@ export function TermsAndLinksPanel({
                 checked={newLinkActive}
                 onChange={(e) => setNewLinkActive(e.target.checked)}
               />
-              <span>Active (visible to students)</span>
+              <span>Active</span>
             </label>
             <button
               type="submit"
