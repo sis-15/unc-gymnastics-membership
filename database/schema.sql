@@ -252,3 +252,10 @@ TO service_role;
 
 GRANT SELECT ON public.current_term_memberships TO service_role;
 GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO service_role;
+
+ALTER TABLE public.terms
+ADD COLUMN IF NOT EXISTS start_date DATE;
+
+UPDATE public.terms
+SET start_date = '2027-01-01'
+WHERE id = (SELECT active_term_id FROM public.settings LIMIT 1);
