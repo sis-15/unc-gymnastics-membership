@@ -24,6 +24,7 @@ import type {
 } from '../types/database';
 import { DseImportPanel } from './DseImportPanel';
 import { MembersTable } from './MembersTable';
+import { ThemeToggle } from './ThemeToggle';
 import { UnmatchedPaymentsPanel } from './UnmatchedPaymentsPanel';
 
 interface OfficerDashboardProps {
@@ -292,6 +293,8 @@ export function OfficerDashboard({
           >
             Sign Out
           </button>
+
+          <ThemeToggle />
         </div>
       </header>
 

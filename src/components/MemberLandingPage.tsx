@@ -1,6 +1,7 @@
 import { useEffect, useState, type MouseEvent } from 'react';
 import { clubLinks } from '../config/clubLinks';
-import { fetchPublicDuesRequired } from '../lib/membershipApi';
+import { fetchPublicDuesRequired } from '../lib/publicSettings';
+import { ThemeToggle } from './ThemeToggle';
 
 interface MemberLandingPageProps {
   onNavigateAdmin: () => void;
@@ -67,7 +68,10 @@ export function MemberLandingPage({
     <main className="landing-shell">
       <div className="landing-container">
         <header className="landing-hero">
-          <span className="eyebrow">UNC Club Gymnastics</span>
+          <div className="card-top-row">
+            <span className="eyebrow">UNC Club Gymnastics</span>
+            <ThemeToggle />
+          </div>
           <h1>Practice &amp; Membership Checklist</h1>
           <p className="muted">
             Complete these 3 quick steps before attending practice so officers

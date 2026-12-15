@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { requireSupabase } from '../lib/supabase';
+import { ThemeToggle } from './ThemeToggle';
 
 interface OfficerLoginProps {
   onNavigateHome: () => void;
@@ -39,7 +40,10 @@ export function OfficerLogin({ onNavigateHome }: OfficerLoginProps) {
     <main className="auth-shell">
       <div className="auth-card">
         <div className="auth-header">
-          <span className="eyebrow">UNC Club Gymnastics</span>
+          <div className="card-top-row">
+            <span className="eyebrow">UNC Club Gymnastics</span>
+            <ThemeToggle />
+          </div>
           <h1>Officer Sign In</h1>
           <p className="muted">
             Sign in with your club officer account to manage DSE syncs, dues,

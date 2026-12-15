@@ -15,7 +15,7 @@ import type {
   ImportLog,
   UnmatchedPayment,
 } from '../types/database';
-import { requireSupabase, supabase } from './supabase';
+import { requireSupabase } from './supabase';
 
 const EMAIL_VALIDATION_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -42,28 +42,6 @@ export interface DseImportSummary {
   statusChanges: RosterStatusChange[];
   missingFromImport: MissingFromImportRecord[];
   warnings: ParseWarning[];
-}
-
-/**
- * Public read-only query for the member landing page (`/`).
- * Selects only `dues_required` in accordance with the anon RLS policy.
- */
-export async function fetchPublicDuesRequired(): Promise<boolean> {
-  if (!supabase) {
-    return false;
-  }
-
-  const { data, error } = await supabase
-    .from('settings')
-    .select('dues_required')
-    .eq('id', 1)
-    .single();
-
-  if (error) {
-    throw new Error(`Failed to load dues setting: ${error.message}`);
-  }
-
-  return Boolean(data?.dues_required);
 }
 
 export async function fetchDashboardData(): Promise<DashboardData> {

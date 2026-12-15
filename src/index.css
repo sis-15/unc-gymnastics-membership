@@ -1,25 +1,77 @@
 :root {
+  color-scheme: light;
   --navy: #13294b;
   --carolina: #4b9cd3;
-  --carolina-dark: #357fb3;
+  --carolina-dark: #2f75a8;
   --bg: #f4f7fa;
   --surface: #ffffff;
   --surface-alt: #f8fafc;
+  --surface-optional: #fafcfe;
+  --landing-glow: #e8f3fb;
+  --code-bg: #edf2f7;
   --border: #dce3ec;
   --text: #1e293b;
   --muted: #5b697c;
+  --btn-primary-bg: #13294b;
+  --btn-primary-hover: #1c3b6b;
+  --btn-primary-text: #ffffff;
+  --step-badge-bg: #13294b;
+  --step-badge-text: #ffffff;
+  --toggle-off-bg: #cbd5e1;
   --success-bg: #dcfce7;
   --success-text: #166534;
+  --success-border: #bbf7d0;
   --warn-bg: #fef3c7;
   --warn-text: #92400e;
+  --warn-border: #fde68a;
   --danger-bg: #fee2e2;
   --danger-text: #991b1b;
+  --danger-border: #fecaca;
   --info-bg: #e0f2fe;
   --info-text: #075985;
+  --purple-bg: #ede9fe;
+  --purple-text: #5b21b6;
   --radius: 10px;
   --shadow: 0 1px 3px rgba(19, 41, 75, 0.08), 0 1px 2px rgba(19, 41, 75, 0.04);
-  --sans: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --sans: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto,
+    sans-serif;
   --mono: ui-monospace, SFMono-Regular, Consolas, monospace;
+}
+
+html.dark {
+  color-scheme: dark;
+  --navy: #f1f5f9;
+  --carolina: #5eb1e6;
+  --carolina-dark: #7cc5f2;
+  --bg: #0b1220;
+  --surface: #131c2e;
+  --surface-alt: #1a263c;
+  --surface-optional: #162135;
+  --landing-glow: #10243d;
+  --code-bg: #1e2b42;
+  --border: #28364e;
+  --text: #e2e8f0;
+  --muted: #94a3b8;
+  --btn-primary-bg: #4b9cd3;
+  --btn-primary-hover: #67b0e0;
+  --btn-primary-text: #071426;
+  --step-badge-bg: #4b9cd3;
+  --step-badge-text: #071426;
+  --toggle-off-bg: #334155;
+  --success-bg: #0f2f21;
+  --success-text: #86efac;
+  --success-border: #1b4d36;
+  --warn-bg: #33240d;
+  --warn-text: #fcd34d;
+  --warn-border: #5c4014;
+  --danger-bg: #36141a;
+  --danger-text: #fca5a5;
+  --danger-border: #5c222b;
+  --info-bg: #0f2b42;
+  --info-text: #7dd3fc;
+  --purple-bg: #271b45;
+  --purple-text: #d8b4fe;
+  --shadow: 0 1px 3px rgba(0, 0, 0, 0.45), 0 1px 2px rgba(0, 0, 0, 0.3);
 }
 
 *,
@@ -48,10 +100,38 @@ p {
 code {
   font-family: var(--mono);
   font-size: 0.88em;
-  background: #edf2f7;
+  background: var(--code-bg);
   padding: 2px 6px;
   border-radius: 4px;
   color: var(--navy);
+}
+
+.card-top-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 4px;
+}
+
+.theme-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--surface-alt);
+  color: var(--navy);
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.theme-toggle:hover {
+  background: var(--surface);
+  border-color: var(--carolina);
 }
 
 .eyebrow {
@@ -91,12 +171,12 @@ code {
 }
 
 .btn-primary {
-  background: var(--navy);
-  color: #ffffff;
+  background: var(--btn-primary-bg);
+  color: var(--btn-primary-text);
 }
 
 .btn-primary:hover:not(:disabled) {
-  background: #1c3b6b;
+  background: var(--btn-primary-hover);
 }
 
 .btn-secondary {
@@ -218,13 +298,13 @@ code {
 .alert-error {
   background: var(--danger-bg);
   color: var(--danger-text);
-  border: 1px solid #fecaca;
+  border: 1px solid var(--danger-border);
 }
 
 .alert-warning {
   background: var(--warn-bg);
   color: var(--warn-text);
-  border: 1px solid #fde68a;
+  border: 1px solid var(--warn-border);
 }
 
 /* Dashboard Layout */
@@ -303,7 +383,7 @@ code {
   width: 38px;
   height: 22px;
   border-radius: 999px;
-  background: #cbd5e1;
+  background: var(--toggle-off-bg);
   transition: background-color 0.15s ease;
   flex-shrink: 0;
 }
@@ -598,8 +678,8 @@ code {
 }
 
 .badge-not_present {
-  background: #ede9fe;
-  color: #5b21b6;
+  background: var(--purple-bg);
+  color: var(--purple-text);
 }
 
 .status-code {
@@ -700,7 +780,7 @@ code {
 .landing-shell {
   min-height: 100vh;
   padding: 20px 16px 36px;
-  background: linear-gradient(180deg, #e8f3fb 0%, var(--bg) 220px);
+  background: linear-gradient(180deg, var(--landing-glow) 0%, var(--bg) 220px);
 }
 
 .landing-container {
@@ -780,15 +860,15 @@ code {
 }
 
 .step-card-optional {
-  background: #fafcfe;
+  background: var(--surface-optional);
 }
 
 .step-badge {
   width: 34px;
   height: 34px;
   border-radius: 50%;
-  background: var(--navy);
-  color: #ffffff;
+  background: var(--step-badge-bg);
+  color: var(--step-badge-text);
   font-weight: 700;
   font-size: 15px;
   display: flex;
@@ -836,7 +916,7 @@ code {
 .step-callout {
   background: var(--warn-bg);
   color: var(--warn-text);
-  border: 1px solid #fde68a;
+  border: 1px solid var(--warn-border);
   border-radius: 8px;
   padding: 10px 12px;
   font-size: 14px;
@@ -913,7 +993,7 @@ code {
 .alert-success {
   background: var(--success-bg);
   color: var(--success-text);
-  border: 1px solid #bbf7d0;
+  border: 1px solid var(--success-border);
 }
 
 .alert-row {
