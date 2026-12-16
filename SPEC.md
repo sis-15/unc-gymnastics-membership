@@ -77,7 +77,7 @@ Row Level Security (RLS) is enabled on all tables. Authenticated officers have f
 - **`current_term_memberships`** (SQL view, `security_invoker = true`)
   - Joins `term_memberships`, `members`, and `settings` on `active_term_id` and computes `is_active`.
 - **`check_in_status(input_email TEXT)`** (`SECURITY DEFINER` RPC)
-  - Narrowly scoped lookup callable by `anon` and `authenticated` that returns clearance status and active `competitions` rows for an exact normalized `unc_email` without exposing member lists or notes.
+  - Normalizes UNC subdomain aliases (`@(email|ad|live).unc.edu -> @unc.edu`) and returns clearance status plus active `competitions` rows for an exact normalized `unc_email` without exposing member lists or notes (callable by `anon` and `authenticated`).
 
 ## 5. Membership Eligibility Logic
 
@@ -100,21 +100,21 @@ _Note: Annual payers (`plan_type = 'annual'`) have `dues_status = 'paid'` applie
 - **Parsing Rules (`DsePasteSource` + `diffRoster`):**
   - Do NOT rely on fixed column indices (missing roles/phones shift columns).
   - Split each line on `\t`. Extract Name from index `0`.
-  - Scan remaining cells with regex to extract the email (`@unc.edu`, `@ad.unc.edu`, `@live.unc.edu`, etc.) and status (`Approved-Active`, `Disapproved`, `Pending`, etc.). Ignore Grade, Roles (`D`, `SO`), and Phone.
-  - Normalize emails (trim, lowercase), deduplicate within the paste, idempotently upsert into `members` + `term_memberships`, flag absent members as `not_present`, and log counts to `import_logs`.
+  - Scan remaining cells with regex to extract the email (`@unc.edu`, `@email.unc.edu`, `@ad.unc.edu`, `@live.unc.edu`, etc.) and status (`Approved-Active`, `Disapproved`, `Pending`, etc.). Ignore Grade, Roles (`D`, `SO`), and Phone.
+  - Normalize emails via the shared `normalizeUncEmail` helper (`supabase/functions/sync-dueflow/email.ts` / `src/lib/email.ts`: trim, lowercase, collapse `@(email|ad|live).unc.edu` -> `@unc.edu`), deduplicate within the paste, idempotently upsert into `members` + `term_memberships`, flag absent members as `not_present`, and log counts to `import_logs`.
 
 ## 7. DueFlow API Integration (`sync-dueflow`)
 
 - **Base URL:** `https://api.dueflow.co`
 - **Auth & Scopes:** `Authorization: Bearer <DUEFLOW_API_TOKEN>` (stored in Supabase Edge Function secrets; requires `payments:read`, `members:read`, `store:read`).
-- **Caller Auth:** Verifies the officer's Supabase Auth JWT (`401` if unauthenticated) before running with the `service_role` client inside the Edge Function.
-- **Endpoints & Pagination:** Cursor-paginates (`?cursor=<nextCursor>` while `hasMore === true`) across:
+- **Caller Auth:** `index.ts` verifies the officer's Supabase Auth JWT (`401` if unauthenticated) before running with a `service_role` `DueFlowSyncStore` adapter.
+- **Fetch-Before-Write Orchestration (`syncRunner.ts`):** `runDueFlowSync` loads DB state and cursor-paginates (`?cursor=<nextCursor>` while `hasMore === true`) across all three endpoints in parallel via `fetchPaginatedDueFlowEndpoint` before executing any database writes, so any HTTP error (`401`, `403`, `429`, `500`) aborts cleanly with zero partial writes:
   - `GET /v1/payments`
   - `GET /v1/store/orders`
   - `GET /v1/members` (builds `memberId -> email` lookup map)
 - **Term Cutoff & Filtering:** Skips non-paid/refunded records and any record whose `paidAt` / `createdAt` is earlier than the active term's `terms.start_date`.
-- **Matching:**
-  - **Store orders (`/v1/store/orders`):** Checks custom field values on the order/line items for an `@unc.edu` email first, then guest/buyer email (`buyerEmail`, `customerEmail`, `email`, `buyer.email`), then `memberId` lookup in `/v1/members`.
+- **Email Normalization & Matching:** All incoming custom fields, buyer emails, `/v1/members` records, and lookup keys pass through shared `normalizeUncEmail` (`@(email|ad|live).unc.edu -> @unc.edu`, trimmed and lowercased):
+  - **Store orders (`/v1/store/orders`):** Checks custom field values on the order/line items for an `@unc.edu` (or UNC subdomain alias) email first, then guest/buyer email (`buyerEmail`, `customerEmail`, `email`, `buyer.email`), then `memberId` lookup in `/v1/members`.
     - Orders whose `dueflow_listing_id` or line-item/order name matches an active competition in `competitions` update rostered athletes in `competition_members` from `unpaid` to `paid` (never downgrading `paid`/`waived` and never cross-contaminating regular semester `term_memberships`).
   - **Direct payments (`/v1/payments`):** Resolves `memberId` via `/v1/members` (falling back to payer/custom fields).
   - Matches extracted emails against `members.unc_email` first, then `members.payment_emails`. Matched members are marked `paid` in `term_memberships`; unmatched records are upserted into `unmatched_payments` for 2-click manual linking in `/admin`.
@@ -122,7 +122,7 @@ _Note: Annual payers (`plan_type = 'annual'`) have `dues_status = 'paid'` applie
 ## 8. Views & Workflows
 
 - **Public Check-In Page (`/`):**
-  - **Status Check-In Lookup:** `@unc.edu` lookup calling `check_in_status(input_email)` to display main practice clearance plus secondary competition meet cards (meet name, `Paid` / `Unpaid` / `Waived` status, and direct **Pay Meet Fee** button when unpaid).
+  - **Status Check-In Lookup:** Validates and normalizes `@unc.edu` / `@email.unc.edu` / `@ad.unc.edu` / `@live.unc.edu` inputs via `validatePublicCheckInEmail` (`src/lib/publicSettings.ts`) before calling `check_in_status(input_email)` to display main practice clearance plus secondary competition meet cards (meet name, `Paid` / `Unpaid` / `Waived` status, and direct **Pay Meet Fee** button when unpaid).
   - Clean 3-step guide: (1) Register + Sign Waiver (`Open DSE`), (2) Pay Club Dues (`Pay Dues` button(s) from active `dues_plans`, collapsed to a single button if all active URLs match or falling back to `clubLinks.ts`; marked optional when `dues_required = false`), (3) Join **TeamReach** (group code + copy button; admin approval enabled).
   - **Merch & Leotards** section (shown only when at least one `store_items` row has `is_active = true`): lists drops grouped/tagged by `Merch` or `Leotard`, optional order deadline (`Order by Mon D`), and a direct **Order on DueFlow** button.
 - **Officer Dashboard (`/admin`, Auth Required):**

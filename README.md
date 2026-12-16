@@ -19,19 +19,30 @@ See [SPEC.md](./SPEC.md) for the full technical specification and schema details
    ```bash
    npm install
    ```
-2. Copy `.env.example` to `.env.local` and fill in your Supabase project values:
-   - `VITE_SUPABASE_URL`
-   - `VITE_SUPABASE_ANON_KEY`
+2. Copy `.env.example` to `.env.local` and configure the `VITE_*` environment variables (also set in **Cloudflare Pages** → Settings → Environment variables for production builds):
+   - **Required:**
+     - `VITE_SUPABASE_URL` — Supabase project URL
+     - `VITE_SUPABASE_ANON_KEY` — Supabase public anon key
+   - **Optional overrides** (fall back to `src/config/clubLinks.ts` defaults if omitted):
+     - `VITE_DSE_URL` — DSE club registration URL
+     - `VITE_DUEFLOW_URL` — fallback DueFlow dues link when no active `dues_plans` exist
+     - `VITE_TEAMREACH_URL` — TeamReach join/app URL
+     - `VITE_TEAMREACH_CODE` — TeamReach group code
 3. Start the dev server:
    ```bash
    npm run dev
    ```
-4. Run tests, linter, and production build:
+4. Deploy backend functions when updating `supabase/functions/sync-dueflow/`:
+   ```bash
+   supabase functions deploy sync-dueflow
+   ```
+5. Run tests, linter, and production build:
    ```bash
    npm test
    npm run lint
    npm run build
    ```
+   `npm test` runs the Vitest suite covering DSE paste parsing and roster diffing, public check-in validation and checkout links, DueFlow payment/store/competition matching, and HTTP spy/stub/dry-run tests (`syncRunner.ts` pagination, error aborts, and fake-DB reconciliation).
 
 ## Security & Data Rules
 
@@ -71,7 +82,7 @@ When transitioning club officers each semester or year, complete this checklist:
 1. **Account & Access Transfer**
    - **GitHub:** Add incoming officers as maintainers/admins on the club repository and remove graduated officers.
    - **Supabase:** Transfer or add incoming officers to the Supabase project and create/rotate officer accounts in Supabase Auth.
-   - **Cloudflare Pages:** Grant incoming officers access to the Cloudflare Pages project and verify `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY`.
+   - **Cloudflare Pages:** Grant incoming officers access to the Cloudflare Pages project and verify `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`, and any optional `VITE_DSE_URL` / `VITE_DUEFLOW_URL` / `VITE_TEAMREACH_URL` / `VITE_TEAMREACH_CODE` overrides.
    - **DueFlow & TeamReach:** Transfer admin ownership in DueFlow (ensure the custom **UNC Email** checkout field stays enabled and API token scopes include `payments:read`, `members:read`, `store:read`) and TeamReach (keep admin approval enabled).
 2. **Secret Rotation**
    - Rotate `DUEFLOW_API_TOKEN` via `supabase secrets set` if an outgoing officer had direct access.
