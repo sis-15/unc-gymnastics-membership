@@ -16,3 +16,15 @@ export {
   type NormalizePaymentOptions,
   type UnmatchedDueFlowPayment,
 } from '../../supabase/functions/sync-dueflow/dueflow';
+
+export {
+  DUEFLOW_MEMBERS_URL,
+  DUEFLOW_PAYMENTS_URL,
+  DUEFLOW_STORE_ORDERS_URL,
+  fetchPaginatedDueFlowEndpoint,
+  runDueFlowSync,
+  type DueFlowSyncResult,
+  type DueFlowSyncState,
+  type DueFlowSyncStore,
+  type TermMembershipUpsertRow,
+} from '../../supabase/functions/sync-dueflow/syncRunner';
