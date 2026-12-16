@@ -23,7 +23,7 @@ A lightweight, exception-based membership management system that reconciles **DS
 
 ## 4. Database Schema (`database/schema.sql`)
 
-Row Level Security (RLS) is enabled on all tables. Authenticated officers have full read/write access; `anon` may only `SELECT` non-PII `settings`, `terms`, and active `dues_plans` (`is_active = true`).
+Row Level Security (RLS) is enabled on all tables. Authenticated officers have full read/write access; `anon` may only `SELECT` non-PII `settings`, `terms`, and active `dues_plans` (`is_active = true`). `members`, `term_memberships`, `import_logs`, `unmatched_payments`, and `current_term_memberships` (`security_invoker = true`) are restricted to `authenticated` officers and `service_role` only.
 
 - **`members`**
   - `unc_email` (TEXT, PRIMARY KEY, lowercase normalized)
@@ -115,3 +115,12 @@ _Note: Annual payers (`plan_type = 'annual'`) have `dues_status = 'paid'` applie
   - **Exceptions** tab: Unmatched DueFlow payments (`Link to Member`) + members where `is_active = false`.
   - **All Members** tab: Searchable by name/email with inline `dues_status` updates and `payment_emails` linking.
   - **Terms & Links** tab: Inline-editable per-semester Term Manager (create term, edit name/year/start date, switch `active_term_id` with confirmation) and Dues Checkout Links table (add, inline edit, activate/deactivate, delete).
+
+## 9. Planned Future Phases
+
+1. **Phase 1 — Merchandise & Leotards:** Extend DueFlow Store order reconciliation to track club apparel and leotard purchases, order fulfillment status, and pickup check-off without storing unnecessary PII.
+2. **Phase 2 — Competition Team Travel & Meet Fees:** Track competition-team meet sign-ups, travel/meet fee payments via DueFlow, and per-meet DSE + fee eligibility checks.
+
+## 10. Handoff & Security
+
+Refer to the club's **Google Doc Runbook** in the officer Drive for operational walkthroughs, account transfer steps, and semester rollout checklists. **Never commit `DUEFLOW_API_TOKEN` or the Supabase `service_role` key** to Git or configure them in `VITE_*` variables; store them exclusively in Supabase Edge Function secrets.

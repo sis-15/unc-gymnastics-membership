@@ -38,7 +38,7 @@ See [SPEC.md](./SPEC.md) for the full technical specification and schema details
 - **Minimal PII:** Only `unc_email`, `name`, `payment_emails`, `dse_status`, and `dues_status` are stored. Never store PIDs, waivers, phone numbers, emergency contacts, gender, CPR certs, or DSE role flags (`D`, `SO`).
 - **No Frontend Secrets:** Never place `DUEFLOW_API_TOKEN` or the Supabase `service_role` key in Vite environment variables or frontend code.
 - **No Hard Deletes on Sync:** Members missing from an idempotent DSE paste are flagged `not_present` for officer review rather than deleted.
-- **RLS Enforcement:** Authenticated officers have full read/write access; `anon` may only `SELECT` non-PII `settings`, `terms`, and active `dues_plans` (`is_active = true`).
+- **RLS Enforcement:** Authenticated officers have full read/write access; `anon` may only `SELECT` non-PII `settings`, `terms`, and active `dues_plans` (`is_active = true`). `members`, `term_memberships`, `import_logs`, `unmatched_payments`, and `current_term_memberships` are completely blocked from `anon` queries.
 
 ## Deploying the DueFlow Edge Function
 
@@ -62,7 +62,9 @@ Your DueFlow API token requires the following scopes:
    supabase functions deploy sync-dueflow
    ```
 
-## Future Officer Handoff
+## Handoff & Security
+
+For step-by-step officer procedures, account recovery, and semester setup screenshots, refer to the club's **Google Doc Runbook** shared in the officer Drive. **Never commit `DUEFLOW_API_TOKEN`, the Supabase `service_role` key, or `.env.local` to Git**, and never place them in `VITE_*` environment variables.
 
 When transitioning club officers each semester or year, complete this checklist:
 
