@@ -71,6 +71,9 @@ Row Level Security (RLS) is enabled on all tables. Authenticated officers have f
   - `id` (UUID, PRIMARY KEY), `imported_by` (UUID), `created_at` (TIMESTAMPTZ), `records_processed` (INT), `new_members` (INT), `updated_members` (INT), `status_changes` (INT)
 - **`unmatched_payments`**
   - `id` (UUID, PRIMARY KEY), `dueflow_payment_id` (TEXT, UNIQUE), `payer_email` (TEXT), `amount_paid` (NUMERIC), `plan_type` (TEXT), `paid_at` (TIMESTAMPTZ), `resolved_member_email` (TEXT, nullable FK -> `members.unc_email`), `created_at` (TIMESTAMPTZ)
+- **`competitions`** & **`competition_members`** (Phase 2 schema)
+  - `competitions`: `id` (UUID, PK), `term_id` (FK -> `terms.id`), `name`, `location`, `meet_date`, `registration_deadline`, `dueflow_url`, `dueflow_listing_id`, `is_active`
+  - `competition_members`: `id` (UUID, PK), `competition_id` (FK -> `competitions.id`), `unc_email` (FK -> `members.unc_email`), `fee_status`, `amount_paid`, `events` (`TEXT[]`), `notes`, `UNIQUE (competition_id, unc_email)`
 - **`current_term_memberships`** (SQL view, `security_invoker = true`)
   - Joins `term_memberships`, `members`, and `settings` on `active_term_id` and computes `is_active`.
 

@@ -1,5 +1,5 @@
 -- UNC Club Gymnastics — Membership Management System
--- Database Schema, Computed Eligibility View, Seed Data & RLS Policies
+-- Consolidated Database Schema, Computed View, Seed Data, RLS & Grants
 -- Target: PostgreSQL / Supabase
 
 -- ============================================================================
@@ -18,7 +18,7 @@ CREATE TABLE IF NOT EXISTS public.members (
   CONSTRAINT members_name_nonempty CHECK (btrim(name) <> '')
 );
 
--- Academic terms (e.g., '2026-FALL', '2027-SPRING')
+-- Academic terms (strictly per-semester, e.g., '2026-FALL', '2027-SPRING')
 CREATE TABLE IF NOT EXISTS public.terms (
   id TEXT PRIMARY KEY,
   name TEXT NOT NULL,
@@ -29,7 +29,7 @@ CREATE TABLE IF NOT EXISTS public.terms (
   CONSTRAINT terms_name_nonempty CHECK (btrim(name) <> '')
 );
 
--- Safe idempotent column additions for databases initialized before Terms & Pricing
+-- Safe idempotent column additions for databases initialized before Terms & Links
 ALTER TABLE public.terms ADD COLUMN IF NOT EXISTS academic_year TEXT;
 ALTER TABLE public.terms ADD COLUMN IF NOT EXISTS start_date DATE;
 
@@ -116,7 +116,7 @@ CREATE TABLE IF NOT EXISTS public.unmatched_payments (
   )
 );
 
--- Merch & leotard DueFlow Store drops (pricing, sizing, and images live in DueFlow)
+-- Phase 1: Merch & leotard DueFlow Store drops (pricing, sizing, and images live in DueFlow)
 CREATE TABLE IF NOT EXISTS public.store_items (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   title TEXT NOT NULL,
@@ -130,6 +130,39 @@ CREATE TABLE IF NOT EXISTS public.store_items (
   CONSTRAINT store_items_title_nonempty CHECK (btrim(title) <> ''),
   CONSTRAINT store_items_category_check CHECK (category IN ('merch', 'leotard')),
   CONSTRAINT store_items_url_nonempty CHECK (btrim(dueflow_url) <> '')
+);
+
+-- Phase 2: Competition Team meets and travel/meet fee tracking
+CREATE TABLE IF NOT EXISTS public.competitions (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  term_id TEXT NOT NULL REFERENCES public.terms (id) ON DELETE RESTRICT ON UPDATE CASCADE,
+  name TEXT NOT NULL,
+  location TEXT,
+  meet_date DATE NOT NULL,
+  registration_deadline DATE,
+  dueflow_url TEXT,
+  dueflow_listing_id TEXT,
+  is_active BOOLEAN NOT NULL DEFAULT true,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  CONSTRAINT competitions_name_nonempty CHECK (btrim(name) <> '')
+);
+
+CREATE TABLE IF NOT EXISTS public.competition_members (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  competition_id UUID NOT NULL REFERENCES public.competitions (id) ON DELETE CASCADE,
+  unc_email TEXT NOT NULL REFERENCES public.members (unc_email) ON DELETE RESTRICT ON UPDATE CASCADE,
+  fee_status TEXT NOT NULL DEFAULT 'unpaid',
+  amount_paid NUMERIC(10, 2),
+  events TEXT[] NOT NULL DEFAULT '{}',
+  notes TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  CONSTRAINT competition_members_unique_member UNIQUE (competition_id, unc_email),
+  CONSTRAINT competition_members_fee_status_check CHECK (
+    fee_status IN ('unpaid', 'paid', 'exempt')
+  ),
+  CONSTRAINT competition_members_amount_paid_check CHECK (
+    amount_paid IS NULL OR amount_paid >= 0
+  )
 );
 
 -- ============================================================================
@@ -147,6 +180,12 @@ CREATE INDEX IF NOT EXISTS idx_dues_plans_term_sort
 
 CREATE INDEX IF NOT EXISTS idx_store_items_active_sort
   ON public.store_items (is_active, sort_order, created_at);
+
+CREATE INDEX IF NOT EXISTS idx_competitions_term_date
+  ON public.competitions (term_id, meet_date);
+
+CREATE INDEX IF NOT EXISTS idx_competition_members_email
+  ON public.competition_members (unc_email);
 
 CREATE INDEX IF NOT EXISTS idx_import_logs_created_at
   ON public.import_logs (created_at DESC);
@@ -216,6 +255,8 @@ ALTER TABLE public.settings ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.import_logs ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.unmatched_payments ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.store_items ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.competitions ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.competition_members ENABLE ROW LEVEL SECURITY;
 
 -- Authenticated officers: full read/write on all tables
 DROP POLICY IF EXISTS "Authenticated users full access on members" ON public.members;
@@ -282,7 +323,24 @@ CREATE POLICY "Authenticated users full access on store_items"
   USING (true)
   WITH CHECK (true);
 
--- Public member landing page: anon may read settings, terms, and active dues plans (zero PII)
+DROP POLICY IF EXISTS "Authenticated users full access on competitions" ON public.competitions;
+CREATE POLICY "Authenticated users full access on competitions"
+  ON public.competitions
+  FOR ALL
+  TO authenticated
+  USING (true)
+  WITH CHECK (true);
+
+DROP POLICY IF EXISTS "Authenticated users full access on competition_members" ON public.competition_members;
+CREATE POLICY "Authenticated users full access on competition_members"
+  ON public.competition_members
+  FOR ALL
+  TO authenticated
+  USING (true)
+  WITH CHECK (true);
+
+-- Public member landing page: anon may only read non-PII settings, terms,
+-- active dues_plans, and active store_items
 DROP POLICY IF EXISTS "Anon users can read settings" ON public.settings;
 CREATE POLICY "Anon users can read settings"
   ON public.settings
@@ -314,7 +372,7 @@ CREATE POLICY "Anon users can read active store_items"
 -- Allow anon and authenticated roles to use the public schema
 GRANT USAGE ON SCHEMA public TO anon, authenticated;
 
--- Public member page needs SELECT on settings, terms, active dues_plans, and active store_items
+-- Public member page needs SELECT only on non-PII tables
 GRANT SELECT ON public.settings, public.terms, public.dues_plans, public.store_items TO anon;
 
 -- Officers (authenticated) need full read/write on all tables + the view
@@ -326,7 +384,9 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON
   public.settings,
   public.import_logs,
   public.unmatched_payments,
-  public.store_items
+  public.store_items,
+  public.competitions,
+  public.competition_members
 TO authenticated;
 
 GRANT SELECT ON public.current_term_memberships TO authenticated;
@@ -341,7 +401,9 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON
   public.settings,
   public.import_logs,
   public.unmatched_payments,
-  public.store_items
+  public.store_items,
+  public.competitions,
+  public.competition_members
 TO service_role;
 
 GRANT SELECT ON public.current_term_memberships TO service_role;

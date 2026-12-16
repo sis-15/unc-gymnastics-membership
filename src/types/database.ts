@@ -73,3 +73,25 @@ export interface UnmatchedPayment {
   resolved_member_email: string | null;
   created_at: string;
 }
+
+export interface Competition {
+  id: string;
+  term_id: string;
+  name: string;
+  location: string | null;
+  meet_date: string;
+  registration_deadline: string | null;
+  dueflow_url: string | null;
+  dueflow_listing_id: string | null;
+  is_active: boolean;
+}
+
+export interface CompetitionMember {
+  id: string;
+  competition_id: string;
+  unc_email: string;
+  fee_status: DuesStatus;
+  amount_paid: number | null;
+  events: string[];
+  notes: string | null;
+}
