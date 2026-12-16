@@ -50,6 +50,7 @@ import type {
   DuesStatus,
   UnmatchedPayment,
 } from '../types/database';
+import { ChangelogModal } from './ChangelogModal';
 import { CompetitionsPanel } from './CompetitionsPanel';
 import { DseImportPanel } from './DseImportPanel';
 import { MembersTable } from './MembersTable';
@@ -112,6 +113,7 @@ export function OfficerDashboard({
     field: 'name',
     direction: 'asc',
   });
+  const [changelogOpen, setChangelogOpen] = useState(false);
 
   const loadData = useCallback(async () => {
     setErrorMessage(null);
@@ -692,6 +694,22 @@ export function OfficerDashboard({
           />
         )}
       </section>
+
+      <footer className="dashboard-footer">
+        <span className="muted">UNC Club Gymnastics · Officer Dashboard</span>
+        <button
+          type="button"
+          className="footer-changelog-btn"
+          onClick={() => setChangelogOpen(true)}
+        >
+          Changelog
+        </button>
+      </footer>
+
+      <ChangelogModal
+        isOpen={changelogOpen}
+        onClose={() => setChangelogOpen(false)}
+      />
     </div>
   );
 }

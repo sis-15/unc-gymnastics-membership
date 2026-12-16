@@ -829,6 +829,127 @@ code {
   opacity: 1;
 }
 
+/* Dashboard Footer & Changelog Modal */
+.dashboard-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 6px 2px 0;
+  font-size: 12.5px;
+}
+
+.footer-changelog-btn {
+  border: none;
+  background: none;
+  padding: 2px 4px;
+  font-family: inherit;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.footer-changelog-btn:hover {
+  color: var(--carolina-dark);
+  text-decoration: underline;
+}
+
+.footer-changelog-btn:focus-visible {
+  outline: 2px solid var(--carolina);
+  outline-offset: 2px;
+  border-radius: 3px;
+}
+
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: rgba(7, 14, 28, 0.58);
+}
+
+html.dark .modal-backdrop {
+  background: rgba(2, 6, 15, 0.76);
+}
+
+.modal-dialog {
+  width: 100%;
+  max-width: 640px;
+  max-height: 82vh;
+  display: flex;
+  flex-direction: column;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-top: 3px solid var(--carolina);
+  border-radius: var(--radius);
+  overflow: hidden;
+}
+
+.modal-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 18px;
+  border-bottom: 1px solid var(--border);
+}
+
+.modal-header h2 {
+  font-size: 18px;
+  margin-top: 2px;
+}
+
+.modal-body {
+  padding: 16px 18px;
+  overflow-y: auto;
+}
+
+.changelog-sections {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.changelog-section + .changelog-section {
+  padding-top: 16px;
+  border-top: 1px solid var(--border);
+}
+
+.changelog-section-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.changelog-date {
+  color: var(--carolina-dark);
+}
+
+.changelog-section-head h3 {
+  font-size: 15px;
+}
+
+.changelog-list {
+  margin: 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 13.5px;
+  color: var(--text);
+}
+
+.changelog-list strong {
+  color: var(--navy);
+}
+
 /* Table */
 .table-scroll {
   overflow-x: auto;
