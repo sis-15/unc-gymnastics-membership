@@ -12,13 +12,14 @@ interface ClubLinksEnv {
   VITE_TEAMREACH_CODE?: string;
 }
 
-const DEFAULT_CLUB_LINKS: ClubLinksConfig = {
-  // Update these defaults (or set VITE_* overrides in Cloudflare Pages / .env.local)
-  dseUrl: 'https://unc.dserec.com/online/clubsports/club/15/registration',
+export const DEFAULT_CLUB_LINKS: ClubLinksConfig = {
+  dseUrl:
+    import.meta.env.VITE_DSE_URL || 'https://example.com/dse-registration',
   dueflowUrl:
-    'https://club-gymnastics-at-unc-ch-1.shop.dueflow.co/shop/uX0D4zrysZCi1Y8VsWFlJ',
-  teamReachUrl: 'https://www.teamreach.com/',
-  teamReachCode: 'UNC-GYM-CODE',
+    import.meta.env.VITE_DUEFLOW_URL || 'https://example.com/dueflow-dues',
+  teamReachUrl:
+    import.meta.env.VITE_TEAMREACH_URL || 'https://www.teamreach.com/',
+  teamReachCode: import.meta.env.VITE_TEAMREACH_CODE || 'YOUR-GROUP-CODE',
 };
 
 function pickEnvOrDefault(value: string | undefined, fallback: string): string {
