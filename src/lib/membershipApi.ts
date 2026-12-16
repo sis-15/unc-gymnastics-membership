@@ -15,6 +15,8 @@ import type {
   DuesStatus,
   ImportLog,
   PlanType,
+  StoreItem,
+  StoreItemCategory,
   Term,
   UnmatchedPayment,
 } from '../types/database';
@@ -29,6 +31,17 @@ export interface DashboardData {
   unmatchedPayments: UnmatchedPayment[];
   terms: Term[];
   duesPlans: DuesPlan[];
+  storeItems: StoreItem[];
+}
+
+export interface StoreItemInput {
+  title: string;
+  category: StoreItemCategory;
+  dueflow_url: string;
+  dueflow_listing_id: string | null;
+  order_deadline: string | null;
+  is_active: boolean;
+  sort_order: number;
 }
 
 export interface CreateTermInput {
@@ -83,6 +96,27 @@ function normalizeDuesPlanRow(row: Record<string, unknown>): DuesPlan {
   };
 }
 
+function normalizeStoreItemRow(row: Record<string, unknown>): StoreItem {
+  return {
+    id: String(row.id),
+    title: String(row.title),
+    category: row.category === 'leotard' ? 'leotard' : 'merch',
+    dueflow_url: String(row.dueflow_url),
+    dueflow_listing_id:
+      typeof row.dueflow_listing_id === 'string' &&
+      row.dueflow_listing_id.trim() !== ''
+        ? row.dueflow_listing_id.trim()
+        : null,
+    order_deadline:
+      typeof row.order_deadline === 'string' &&
+      row.order_deadline.trim() !== ''
+        ? row.order_deadline.trim()
+        : null,
+    is_active: Boolean(row.is_active),
+    sort_order: Number(row.sort_order ?? 0),
+  };
+}
+
 export async function fetchDashboardData(): Promise<DashboardData> {
   const supabase = requireSupabase();
 
@@ -93,6 +127,7 @@ export async function fetchDashboardData(): Promise<DashboardData> {
     unmatchedRes,
     termsRes,
     plansRes,
+    storeRes,
   ] = await Promise.all([
     supabase
       .from('settings')
@@ -132,6 +167,13 @@ export async function fetchDashboardData(): Promise<DashboardData> {
       )
       .order('sort_order', { ascending: true })
       .order('created_at', { ascending: true }),
+    supabase
+      .from('store_items')
+      .select(
+        'id, title, category, dueflow_url, dueflow_listing_id, order_deadline, is_active, sort_order',
+      )
+      .order('sort_order', { ascending: true })
+      .order('created_at', { ascending: true }),
   ]);
 
   if (settingsRes.error) {
@@ -154,6 +196,9 @@ export async function fetchDashboardData(): Promise<DashboardData> {
   if (plansRes.error) {
     throw new Error(`Failed to load dues plans: ${plansRes.error.message}`);
   }
+  if (storeRes.error) {
+    throw new Error(`Failed to load store items: ${storeRes.error.message}`);
+  }
 
   return {
     settings: settingsRes.data as AppSettings,
@@ -163,6 +208,9 @@ export async function fetchDashboardData(): Promise<DashboardData> {
     terms: (termsRes.data ?? []) as Term[],
     duesPlans: ((plansRes.data ?? []) as Record<string, unknown>[]).map(
       normalizeDuesPlanRow,
+    ),
+    storeItems: ((storeRes.data ?? []) as Record<string, unknown>[]).map(
+      normalizeStoreItemRow,
     ),
   };
 }
@@ -587,5 +635,78 @@ export async function deleteDuesPlan(planId: string): Promise<void> {
 
   if (error) {
     throw new Error(`Failed to delete dues plan: ${error.message}`);
+  }
+}
+
+export async function createStoreItem(input: StoreItemInput): Promise<void> {
+  const supabase = requireSupabase();
+  const title = input.title.trim();
+  const dueflowUrl = input.dueflow_url.trim();
+  if (!title || !dueflowUrl) {
+    throw new Error('Title and DueFlow URL are required.');
+  }
+
+  const { error } = await supabase.from('store_items').insert({
+    title,
+    category: input.category,
+    dueflow_url: dueflowUrl,
+    dueflow_listing_id: input.dueflow_listing_id?.trim() || null,
+    order_deadline: input.order_deadline?.trim() || null,
+    is_active: input.is_active,
+    sort_order: input.sort_order,
+  });
+
+  if (error) {
+    throw new Error(`Failed to create merch item: ${error.message}`);
+  }
+}
+
+export async function updateStoreItem(
+  itemId: string,
+  input: Partial<StoreItemInput>,
+): Promise<void> {
+  const supabase = requireSupabase();
+  const payload: Record<string, unknown> = { ...input };
+
+  if (typeof input.title === 'string') {
+    const trimmedTitle = input.title.trim();
+    if (!trimmedTitle) {
+      throw new Error('Title is required.');
+    }
+    payload.title = trimmedTitle;
+  }
+  if (typeof input.dueflow_url === 'string') {
+    const trimmedUrl = input.dueflow_url.trim();
+    if (!trimmedUrl) {
+      throw new Error('DueFlow URL is required.');
+    }
+    payload.dueflow_url = trimmedUrl;
+  }
+  if (input.dueflow_listing_id !== undefined) {
+    payload.dueflow_listing_id = input.dueflow_listing_id?.trim() || null;
+  }
+  if (input.order_deadline !== undefined) {
+    payload.order_deadline = input.order_deadline?.trim() || null;
+  }
+
+  const { error } = await supabase
+    .from('store_items')
+    .update(payload)
+    .eq('id', itemId);
+
+  if (error) {
+    throw new Error(`Failed to update merch item: ${error.message}`);
+  }
+}
+
+export async function deleteStoreItem(itemId: string): Promise<void> {
+  const supabase = requireSupabase();
+  const { error } = await supabase
+    .from('store_items')
+    .delete()
+    .eq('id', itemId);
+
+  if (error) {
+    throw new Error(`Failed to delete merch item: ${error.message}`);
   }
 }

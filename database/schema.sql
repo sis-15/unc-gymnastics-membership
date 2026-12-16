@@ -116,6 +116,22 @@ CREATE TABLE IF NOT EXISTS public.unmatched_payments (
   )
 );
 
+-- Merch & leotard DueFlow Store drops (pricing, sizing, and images live in DueFlow)
+CREATE TABLE IF NOT EXISTS public.store_items (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  title TEXT NOT NULL,
+  category TEXT NOT NULL DEFAULT 'merch',
+  dueflow_url TEXT NOT NULL,
+  dueflow_listing_id TEXT,
+  order_deadline DATE,
+  is_active BOOLEAN NOT NULL DEFAULT true,
+  sort_order INT NOT NULL DEFAULT 0,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  CONSTRAINT store_items_title_nonempty CHECK (btrim(title) <> ''),
+  CONSTRAINT store_items_category_check CHECK (category IN ('merch', 'leotard')),
+  CONSTRAINT store_items_url_nonempty CHECK (btrim(dueflow_url) <> '')
+);
+
 -- ============================================================================
 -- 2. INDEXES
 -- ============================================================================
@@ -128,6 +144,9 @@ CREATE INDEX IF NOT EXISTS idx_term_memberships_term_id
 
 CREATE INDEX IF NOT EXISTS idx_dues_plans_term_sort
   ON public.dues_plans (term_id, sort_order, created_at);
+
+CREATE INDEX IF NOT EXISTS idx_store_items_active_sort
+  ON public.store_items (is_active, sort_order, created_at);
 
 CREATE INDEX IF NOT EXISTS idx_import_logs_created_at
   ON public.import_logs (created_at DESC);
@@ -196,6 +215,7 @@ ALTER TABLE public.term_memberships ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.settings ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.import_logs ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.unmatched_payments ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.store_items ENABLE ROW LEVEL SECURITY;
 
 -- Authenticated officers: full read/write on all tables
 DROP POLICY IF EXISTS "Authenticated users full access on members" ON public.members;
@@ -254,6 +274,14 @@ CREATE POLICY "Authenticated users full access on unmatched_payments"
   USING (true)
   WITH CHECK (true);
 
+DROP POLICY IF EXISTS "Authenticated users full access on store_items" ON public.store_items;
+CREATE POLICY "Authenticated users full access on store_items"
+  ON public.store_items
+  FOR ALL
+  TO authenticated
+  USING (true)
+  WITH CHECK (true);
+
 -- Public member landing page: anon may read settings, terms, and active dues plans (zero PII)
 DROP POLICY IF EXISTS "Anon users can read settings" ON public.settings;
 CREATE POLICY "Anon users can read settings"
@@ -276,11 +304,18 @@ CREATE POLICY "Anon users can read active dues_plans"
   TO anon
   USING (is_active = true);
 
+DROP POLICY IF EXISTS "Anon users can read active store_items" ON public.store_items;
+CREATE POLICY "Anon users can read active store_items"
+  ON public.store_items
+  FOR SELECT
+  TO anon
+  USING (is_active = true);
+
 -- Allow anon and authenticated roles to use the public schema
 GRANT USAGE ON SCHEMA public TO anon, authenticated;
 
--- Public member page needs SELECT on settings, terms, and active dues_plans
-GRANT SELECT ON public.settings, public.terms, public.dues_plans TO anon;
+-- Public member page needs SELECT on settings, terms, active dues_plans, and active store_items
+GRANT SELECT ON public.settings, public.terms, public.dues_plans, public.store_items TO anon;
 
 -- Officers (authenticated) need full read/write on all tables + the view
 GRANT SELECT, INSERT, UPDATE, DELETE ON
@@ -290,7 +325,8 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON
   public.term_memberships,
   public.settings,
   public.import_logs,
-  public.unmatched_payments
+  public.unmatched_payments,
+  public.store_items
 TO authenticated;
 
 GRANT SELECT ON public.current_term_memberships TO authenticated;
@@ -304,7 +340,8 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON
   public.term_memberships,
   public.settings,
   public.import_logs,
-  public.unmatched_payments
+  public.unmatched_payments,
+  public.store_items
 TO service_role;
 
 GRANT SELECT ON public.current_term_memberships TO service_role;

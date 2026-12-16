@@ -2,9 +2,10 @@ import { useEffect, useState, type MouseEvent } from 'react';
 import { clubLinks } from '../config/clubLinks';
 import {
   fetchPublicCheckInConfig,
+  formatOrderDeadline,
   resolvePublicCheckoutButtons,
 } from '../lib/publicSettings';
-import type { DuesPlan } from '../types/database';
+import type { DuesPlan, StoreItem } from '../types/database';
 import { ThemeToggle } from './ThemeToggle';
 
 interface MemberLandingPageProps {
@@ -16,6 +17,7 @@ export function MemberLandingPage({
 }: MemberLandingPageProps) {
   const [duesRequired, setDuesRequired] = useState<boolean | null>(null);
   const [activePlans, setActivePlans] = useState<DuesPlan[]>([]);
+  const [storeItems, setStoreItems] = useState<StoreItem[]>([]);
   const [settingsFallback, setSettingsFallback] = useState(false);
   const [copiedCode, setCopiedCode] = useState(false);
 
@@ -27,6 +29,7 @@ export function MemberLandingPage({
         if (mounted) {
           setDuesRequired(config.duesRequired);
           setActivePlans(config.activePlans);
+          setStoreItems(config.storeItems);
           setSettingsFallback(false);
         }
       })
@@ -35,6 +38,7 @@ export function MemberLandingPage({
           // Fall back gracefully so students can still complete DSE & TeamReach
           setDuesRequired(false);
           setActivePlans([]);
+          setStoreItems([]);
           setSettingsFallback(true);
         }
       });
@@ -109,6 +113,14 @@ export function MemberLandingPage({
                 <span className="status-dot" aria-hidden="true" />
                 Active Term — DSE &amp; Club Dues Required
               </span>
+            </div>
+          )}
+
+          {storeItems.length > 0 && (
+            <div className="hero-jump-row">
+              <a href="#merch" className="btn-link btn-small-link">
+                Merch &amp; Leotards ({storeItems.length}) ↓
+              </a>
             </div>
           )}
 
@@ -252,6 +264,51 @@ export function MemberLandingPage({
             </div>
           </li>
         </ol>
+
+        {storeItems.length > 0 && (
+          <section
+            id="merch"
+            className="store-section"
+            aria-label="Merch and Leotards"
+          >
+            <div className="store-section-header">
+              <h2>Merch &amp; Leotards</h2>
+              <span className="tag-mono">DueFlow Store</span>
+            </div>
+
+            <ul className="store-items-list">
+              {storeItems.map((item) => {
+                const deadlineLabel = formatOrderDeadline(item.order_deadline);
+                return (
+                  <li key={item.id} className="store-item-row">
+                    <div className="store-item-info">
+                      <div className="store-item-meta">
+                        <span className="tag-mono store-category-tag">
+                          {item.category === 'leotard' ? 'Leotard' : 'Merch'}
+                        </span>
+                        {deadlineLabel && (
+                          <span className="store-deadline tabular-cell">
+                            {deadlineLabel}
+                          </span>
+                        )}
+                      </div>
+                      <strong className="store-item-title">{item.title}</strong>
+                    </div>
+
+                    <a
+                      href={item.dueflow_url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="btn btn-secondary btn-tap store-order-btn"
+                    >
+                      Order on DueFlow ↗
+                    </a>
+                  </li>
+                );
+              })}
+            </ul>
+          </section>
+        )}
 
         <footer className="landing-footer">
           <a

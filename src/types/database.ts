@@ -1,5 +1,6 @@
 export type DuesStatus = 'unpaid' | 'paid' | 'exempt';
 export type PlanType = 'semester' | 'annual';
+export type StoreItemCategory = 'merch' | 'leotard';
 
 export interface AppSettings {
   id: number;
@@ -21,6 +22,17 @@ export interface DuesPlan {
   name: string;
   coverage: PlanType;
   base_checkout_url: string;
+  is_active: boolean;
+  sort_order: number;
+}
+
+export interface StoreItem {
+  id: string;
+  title: string;
+  category: StoreItemCategory;
+  dueflow_url: string;
+  dueflow_listing_id: string | null;
+  order_deadline: string | null;
   is_active: boolean;
   sort_order: number;
 }

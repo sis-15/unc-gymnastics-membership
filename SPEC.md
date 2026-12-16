@@ -23,7 +23,7 @@ A lightweight, exception-based membership management system that reconciles **DS
 
 ## 4. Database Schema (`database/schema.sql`)
 
-Row Level Security (RLS) is enabled on all tables. Authenticated officers have full read/write access; `anon` may only `SELECT` non-PII `settings`, `terms`, and active `dues_plans` (`is_active = true`). `members`, `term_memberships`, `import_logs`, `unmatched_payments`, and `current_term_memberships` (`security_invoker = true`) are restricted to `authenticated` officers and `service_role` only.
+Row Level Security (RLS) is enabled on all tables. Authenticated officers have full read/write access; `anon` may only `SELECT` non-PII `settings`, `terms`, active `dues_plans` (`is_active = true`), and active `store_items` (`is_active = true`). `members`, `term_memberships`, `import_logs`, `unmatched_payments`, and `current_term_memberships` (`security_invoker = true`) are restricted to `authenticated` officers and `service_role` only.
 
 - **`members`**
   - `unc_email` (TEXT, PRIMARY KEY, lowercase normalized)
@@ -42,6 +42,15 @@ Row Level Security (RLS) is enabled on all tables. Authenticated officers have f
   - `name` (TEXT, NOT NULL)
   - `coverage` (TEXT — `'semester'` or `'annual'`)
   - `base_checkout_url` (TEXT, NOT NULL)
+  - `is_active` (BOOLEAN, default `true`)
+  - `sort_order` (INT, default `0`)
+- **`store_items`** (merch & leotard DueFlow Store drops; DueFlow owns pricing, sizing, and images)
+  - `id` (UUID, PRIMARY KEY)
+  - `title` (TEXT, NOT NULL)
+  - `category` (TEXT — `'merch'` or `'leotard'`)
+  - `dueflow_url` (TEXT, NOT NULL)
+  - `dueflow_listing_id` (TEXT, nullable)
+  - `order_deadline` (DATE, nullable)
   - `is_active` (BOOLEAN, default `true`)
   - `sort_order` (INT, default `0`)
 - **`term_memberships`**
@@ -108,6 +117,7 @@ _Note: Annual payers (`plan_type = 'annual'`) have `dues_status = 'paid'` applie
 
 - **Public Check-In Page (`/`):**
   - Clean 3-step guide: (1) Register + Sign Waiver (`Open DSE`), (2) Pay Club Dues (`Pay Dues` button(s) from active `dues_plans`, collapsed to a single button if all active URLs match or falling back to `clubLinks.ts`; marked optional when `dues_required = false`), (3) Join **TeamReach** (group code + copy button; admin approval enabled).
+  - **Merch & Leotards** section (shown only when at least one `store_items` row has `is_active = true`): lists drops grouped/tagged by `Merch` or `Leotard`, optional order deadline (`Order by Mon D`), and a direct **Order on DueFlow** button.
 - **Officer Dashboard (`/admin`, Auth Required):**
   - Summary cards: Active Members, DSE Incomplete, Dues Unpaid, Last DSE Sync timestamp.
   - `dues_required` toggle switch and **Sync DueFlow** button.
@@ -115,10 +125,11 @@ _Note: Annual payers (`plan_type = 'annual'`) have `dues_status = 'paid'` applie
   - **Exceptions** tab: Unmatched DueFlow payments (`Link to Member`) + members where `is_active = false`.
   - **All Members** tab: Searchable by name/email with inline `dues_status` updates and `payment_emails` linking.
   - **Terms & Links** tab: Inline-editable per-semester Term Manager (create term, edit name/year/start date, switch `active_term_id` with confirmation) and Dues Checkout Links table (add, inline edit, activate/deactivate, delete).
+  - **Merch** tab: Manage `store_items` (add, inline edit, activate/deactivate, delete merch/leotard DueFlow Store drops).
 
 ## 9. Planned Future Phases
 
-1. **Phase 1 — Merchandise & Leotards:** Extend DueFlow Store order reconciliation to track club apparel and leotard purchases, order fulfillment status, and pickup check-off without storing unnecessary PII.
+1. **Phase 1 — Merchandise & Leotards (Implemented):** Added `store_items` schema + RLS, `/admin` **Merch** tab, and the public **Merch & Leotards** section backed by DueFlow Store listings.
 2. **Phase 2 — Competition Team Travel & Meet Fees:** Track competition-team meet sign-ups, travel/meet fee payments via DueFlow, and per-meet DSE + fee eligibility checks.
 
 ## 10. Handoff & Security

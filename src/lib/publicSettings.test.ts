@@ -79,3 +79,12 @@ describe('resolvePublicCheckoutButtons', () => {
     ]);
   });
 });
+
+describe('formatOrderDeadline', () => {
+  it('formats YYYY-MM-DD dates in UTC as "Order by Mon D"', async () => {
+    const { formatOrderDeadline } = await import('./publicSettings');
+    expect(formatOrderDeadline('2027-02-15')).toBe('Order by Feb 15');
+    expect(formatOrderDeadline(null)).toBeNull();
+    expect(formatOrderDeadline('')).toBeNull();
+  });
+});

@@ -6,8 +6,10 @@ import {
 import {
   addMemberPaymentEmail,
   createDuesPlan,
+  createStoreItem,
   createTerm,
   deleteDuesPlan,
+  deleteStoreItem,
   fetchDashboardData,
   importDseRoster,
   invokeDueFlowSync,
@@ -17,12 +19,14 @@ import {
   updateDuesPlan,
   updateDuesRequired,
   updateMemberDuesStatus,
+  updateStoreItem,
   updateTerm,
   type CreateTermInput,
   type DashboardData,
   type DseImportSummary,
   type DueFlowSyncSummary,
   type DuesPlanInput,
+  type StoreItemInput,
   type UpdateTermInput,
 } from '../lib/membershipApi';
 import { requireSupabase } from '../lib/supabase';
@@ -33,6 +37,7 @@ import type {
 } from '../types/database';
 import { DseImportPanel } from './DseImportPanel';
 import { MembersTable } from './MembersTable';
+import { MerchPanel } from './MerchPanel';
 import { TermsAndLinksPanel } from './TermsAndLinksPanel';
 import { ThemeToggle } from './ThemeToggle';
 import { UnmatchedPaymentsPanel } from './UnmatchedPaymentsPanel';
@@ -42,7 +47,7 @@ interface OfficerDashboardProps {
   onNavigateHome: () => void;
 }
 
-type RosterTab = 'exceptions' | 'all' | 'terms';
+type RosterTab = 'exceptions' | 'all' | 'terms' | 'merch';
 
 function formatTimestamp(iso: string | null): string {
   if (!iso) {
@@ -267,6 +272,24 @@ export function OfficerDashboard({
     await loadData();
   }
 
+  async function handleCreateStoreItem(input: StoreItemInput) {
+    await createStoreItem(input);
+    await loadData();
+  }
+
+  async function handleUpdateStoreItem(
+    itemId: string,
+    input: Partial<StoreItemInput>,
+  ) {
+    await updateStoreItem(itemId, input);
+    await loadData();
+  }
+
+  async function handleDeleteStoreItem(itemId: string) {
+    await deleteStoreItem(itemId);
+    await loadData();
+  }
+
   async function handleSignOut() {
     const supabase = requireSupabase();
     await supabase.auth.signOut();
@@ -440,6 +463,15 @@ export function OfficerDashboard({
             >
               Terms &amp; Links ({data?.terms.length ?? 0})
             </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'merch'}
+              className={`tab-btn ${activeTab === 'merch' ? 'is-active' : ''}`}
+              onClick={() => setActiveTab('merch')}
+            >
+              Merch ({data?.storeItems.length ?? 0})
+            </button>
           </div>
 
           {activeTab === 'all' && (
@@ -487,7 +519,7 @@ export function OfficerDashboard({
             onAddPaymentEmail={handleAddPaymentEmail}
             onRemovePaymentEmail={handleRemovePaymentEmail}
           />
-        ) : (
+        ) : activeTab === 'terms' ? (
           <TermsAndLinksPanel
             activeTermId={data?.settings.active_term_id ?? ''}
             terms={data?.terms ?? []}
@@ -498,6 +530,13 @@ export function OfficerDashboard({
             onCreateDuesPlan={handleCreateDuesPlan}
             onUpdateDuesPlan={handleUpdateDuesPlan}
             onDeleteDuesPlan={handleDeleteDuesPlan}
+          />
+        ) : (
+          <MerchPanel
+            storeItems={data?.storeItems ?? []}
+            onCreateStoreItem={handleCreateStoreItem}
+            onUpdateStoreItem={handleUpdateStoreItem}
+            onDeleteStoreItem={handleDeleteStoreItem}
           />
         )}
       </section>

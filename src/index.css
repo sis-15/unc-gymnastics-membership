@@ -1191,6 +1191,84 @@ code {
   }
 }
 
+.inline-stack-inputs {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.hero-jump-row {
+  margin-top: 8px;
+}
+
+/* Public Merch & Leotards Section */
+.store-section {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+
+.store-section-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 14px 18px;
+  border-bottom: 1px solid var(--border);
+}
+
+.store-section-header h2 {
+  font-size: 16.5px;
+}
+
+.store-items-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.store-item-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 18px;
+  border-bottom: 1px solid var(--border);
+}
+
+.store-item-row:last-child {
+  border-bottom: none;
+}
+
+.store-item-info {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.store-item-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.store-category-tag {
+  color: var(--carolina-dark);
+}
+
+.store-deadline {
+  font-size: 12.5px;
+  color: var(--muted);
+}
+
+.store-item-title {
+  font-size: 15px;
+  color: var(--navy);
+}
+
 @media (max-width: 560px) {
   .cards-grid,
   .compact-term-grid,
@@ -1209,5 +1287,9 @@ code {
 
   .btn-tap {
     width: 100%;
+  }
+
+  .store-item-row {
+    align-items: stretch;
   }
 }

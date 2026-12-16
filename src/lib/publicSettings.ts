@@ -1,4 +1,4 @@
-import type { DuesPlan } from '../types/database';
+import type { DuesPlan, StoreItem } from '../types/database';
 
 const supabaseUrl =
   import.meta.env.VITE_SUPABASE_URL?.trim().replace(/\/+$/, '') ?? '';
@@ -7,6 +7,7 @@ const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY?.trim() ?? '';
 export interface PublicCheckInConfig {
   duesRequired: boolean;
   activePlans: DuesPlan[];
+  storeItems: StoreItem[];
 }
 
 export interface PublicCheckoutButton {
@@ -33,6 +34,53 @@ function normalizePlan(row: Record<string, unknown>): DuesPlan {
     is_active: Boolean(row.is_active),
     sort_order: Number(row.sort_order ?? 0),
   };
+}
+
+function normalizeStoreItem(row: Record<string, unknown>): StoreItem {
+  return {
+    id: String(row.id),
+    title: String(row.title),
+    category: row.category === 'leotard' ? 'leotard' : 'merch',
+    dueflow_url: String(row.dueflow_url),
+    dueflow_listing_id:
+      typeof row.dueflow_listing_id === 'string' &&
+      row.dueflow_listing_id.trim() !== ''
+        ? row.dueflow_listing_id.trim()
+        : null,
+    order_deadline:
+      typeof row.order_deadline === 'string' &&
+      row.order_deadline.trim() !== ''
+        ? row.order_deadline.trim()
+        : null,
+    is_active: Boolean(row.is_active),
+    sort_order: Number(row.sort_order ?? 0),
+  };
+}
+
+/**
+ * Formats a YYYY-MM-DD deadline string into e.g. "Order by Feb 15" in UTC
+ * so it never shifts by a day across timezones.
+ */
+export function formatOrderDeadline(dateStr: string | null): string | null {
+  if (!dateStr) {
+    return null;
+  }
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateStr.trim());
+  if (!match) {
+    return null;
+  }
+  const utcDate = new Date(
+    Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3])),
+  );
+  if (Number.isNaN(utcDate.getTime())) {
+    return null;
+  }
+  const formatted = utcDate.toLocaleDateString('en-US', {
+    timeZone: 'UTC',
+    month: 'short',
+    day: 'numeric',
+  });
+  return `Order by ${formatted}`;
 }
 
 /**
@@ -83,14 +131,21 @@ export async function fetchPublicCheckInConfig(): Promise<PublicCheckInConfig> {
     return {
       duesRequired: false,
       activePlans: [],
+      storeItems: [],
     };
   }
 
   const headers = getHeaders();
-  const settingsRes = await fetch(
-    `${supabaseUrl}/rest/v1/settings?select=active_term_id,dues_required&id=eq.1&limit=1`,
-    { method: 'GET', headers },
-  );
+  const [settingsRes, storeRes] = await Promise.all([
+    fetch(
+      `${supabaseUrl}/rest/v1/settings?select=active_term_id,dues_required&id=eq.1&limit=1`,
+      { method: 'GET', headers },
+    ),
+    fetch(
+      `${supabaseUrl}/rest/v1/store_items?select=id,title,category,dueflow_url,dueflow_listing_id,order_deadline,is_active,sort_order&is_active=eq.true&order=sort_order.asc,created_at.asc`,
+      { method: 'GET', headers },
+    ),
+  ]);
 
   if (!settingsRes.ok) {
     throw new Error(`Failed to load dues setting (${settingsRes.status})`);
@@ -104,8 +159,14 @@ export async function fetchPublicCheckInConfig(): Promise<PublicCheckInConfig> {
   const duesRequired = Boolean(settingsRow?.dues_required);
   const activeTermId = settingsRow?.active_term_id?.trim() ?? '';
 
+  let storeItems: StoreItem[] = [];
+  if (storeRes.ok) {
+    const storeRows = (await storeRes.json()) as Record<string, unknown>[];
+    storeItems = storeRows.map(normalizeStoreItem);
+  }
+
   if (!activeTermId) {
-    return { duesRequired, activePlans: [] };
+    return { duesRequired, activePlans: [], storeItems };
   }
 
   const encodedTermId = encodeURIComponent(activeTermId);
@@ -120,5 +181,5 @@ export async function fetchPublicCheckInConfig(): Promise<PublicCheckInConfig> {
     activePlans = planRows.map(normalizePlan);
   }
 
-  return { duesRequired, activePlans };
+  return { duesRequired, activePlans, storeItems };
 }
