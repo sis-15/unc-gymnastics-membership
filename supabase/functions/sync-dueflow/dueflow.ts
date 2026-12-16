@@ -1,3 +1,5 @@
+import { normalizeUncEmail } from './email.ts';
+
 export type DueFlowPlanType = 'semester' | 'annual';
 
 export interface NormalizedDueFlowPayment {
@@ -86,8 +88,8 @@ function normalizeEmail(value: unknown): string | null {
   if (typeof value !== 'string') {
     return null;
   }
-  const trimmed = value.trim().toLowerCase();
-  return EMAIL_REGEX.test(trimmed) ? trimmed : null;
+  const normalized = normalizeUncEmail(value);
+  return EMAIL_REGEX.test(normalized) ? normalized : null;
 }
 
 function isUncEmail(email: string | null): email is string {
@@ -460,23 +462,27 @@ function isBeforeCutoff(paidAtIso: string, termStartDate: string): boolean {
 }
 
 function buildMemberEmailIndexes(members: readonly MemberLookupRow[]): {
-  byUncEmail: Set<string>;
+  byUncEmail: Map<string, string>;
   byPaymentEmail: Map<string, string>;
 } {
-  const byUncEmail = new Set<string>();
+  const byUncEmail = new Map<string, string>();
   const byPaymentEmail = new Map<string, string>();
 
   for (const member of members) {
-    const primary = member.unc_email.trim().toLowerCase();
-    if (!primary) {
+    const storedPrimary = member.unc_email.trim().toLowerCase();
+    const normalizedPrimary = normalizeUncEmail(storedPrimary);
+    if (!normalizedPrimary) {
       continue;
     }
-    byUncEmail.add(primary);
+
+    if (!byUncEmail.has(normalizedPrimary) || storedPrimary === normalizedPrimary) {
+      byUncEmail.set(normalizedPrimary, storedPrimary);
+    }
 
     for (const linked of member.payment_emails) {
-      const normalizedLinked = linked.trim().toLowerCase();
+      const normalizedLinked = normalizeUncEmail(linked);
       if (normalizedLinked && !byPaymentEmail.has(normalizedLinked)) {
-        byPaymentEmail.set(normalizedLinked, primary);
+        byPaymentEmail.set(normalizedLinked, storedPrimary);
       }
     }
   }
@@ -486,16 +492,19 @@ function buildMemberEmailIndexes(members: readonly MemberLookupRow[]): {
 
 function resolveMemberEmail(
   candidates: readonly string[],
-  byUncEmail: ReadonlySet<string>,
+  byUncEmail: ReadonlyMap<string, string>,
   byPaymentEmail: ReadonlyMap<string, string>,
 ): { uncEmail: string; matchedVia: 'unc_email' | 'payment_emails' } | null {
   for (const candidate of candidates) {
-    if (byUncEmail.has(candidate)) {
-      return { uncEmail: candidate, matchedVia: 'unc_email' };
+    const normalizedCandidate = normalizeUncEmail(candidate);
+    const matchedPrimary = byUncEmail.get(normalizedCandidate);
+    if (matchedPrimary) {
+      return { uncEmail: matchedPrimary, matchedVia: 'unc_email' };
     }
   }
   for (const candidate of candidates) {
-    const linkedPrimary = byPaymentEmail.get(candidate);
+    const normalizedCandidate = normalizeUncEmail(candidate);
+    const linkedPrimary = byPaymentEmail.get(normalizedCandidate);
     if (linkedPrimary) {
       return { uncEmail: linkedPrimary, matchedVia: 'payment_emails' };
     }
@@ -834,11 +843,22 @@ export function reconcileDueFlowStoreOrders(
   }
 
   const { byUncEmail, byPaymentEmail } = buildMemberEmailIndexes(members);
-  const rosterStatusByKey = new Map<string, 'unpaid' | 'paid' | 'waived'>();
+  const rosterEntryByKey = new Map<
+    string,
+    { unc_email: string; payment_status: 'unpaid' | 'paid' | 'waived' }
+  >();
   for (const row of options.competitionMembers ?? []) {
-    const email = row.unc_email.trim().toLowerCase();
-    if (email) {
-      rosterStatusByKey.set(`${row.competition_id}::${email}`, row.payment_status);
+    const storedEmail = row.unc_email.trim().toLowerCase();
+    const normalizedEmail = normalizeUncEmail(storedEmail);
+    if (normalizedEmail) {
+      const key = `${row.competition_id}::${normalizedEmail}`;
+      const existing = rosterEntryByKey.get(key);
+      if (!existing || storedEmail === normalizedEmail) {
+        rosterEntryByKey.set(key, {
+          unc_email: storedEmail,
+          payment_status: row.payment_status,
+        });
+      }
     }
   }
 
@@ -869,22 +889,25 @@ export function reconcileDueFlowStoreOrders(
         continue;
       }
 
-      const rosterKey = `${matchedComp.id}::${resolved.uncEmail}`;
-      const currentStatus = rosterStatusByKey.get(rosterKey);
-      if (!currentStatus) {
+      const rosterKey = `${matchedComp.id}::${normalizeUncEmail(resolved.uncEmail)}`;
+      const currentEntry = rosterEntryByKey.get(rosterKey);
+      if (!currentEntry) {
         skipped += 1;
         continue;
       }
 
       competitionMatched += 1;
-      if (currentStatus === 'unpaid') {
+      if (currentEntry.payment_status === 'unpaid') {
         competitionUpdates.push({
           competition_id: matchedComp.id,
-          unc_email: resolved.uncEmail,
+          unc_email: currentEntry.unc_email,
           payment_status: 'paid',
           amount_paid: normalized.amount_paid,
         });
-        rosterStatusByKey.set(rosterKey, 'paid');
+        rosterEntryByKey.set(rosterKey, {
+          unc_email: currentEntry.unc_email,
+          payment_status: 'paid',
+        });
       }
       continue;
     }

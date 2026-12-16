@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import type { DuesPlan } from '../types/database';
-import { resolvePublicCheckoutButtons } from './publicSettings';
+import {
+  resolvePublicCheckoutButtons,
+  validatePublicCheckInEmail,
+} from './publicSettings';
 
 const FALLBACK_URL = 'https://dueflow.co/default';
 
@@ -86,5 +89,32 @@ describe('formatOrderDeadline', () => {
     expect(formatOrderDeadline('2027-02-15')).toBe('Order by Feb 15');
     expect(formatOrderDeadline(null)).toBeNull();
     expect(formatOrderDeadline('')).toBeNull();
+  });
+});
+
+describe('validatePublicCheckInEmail', () => {
+  it('normalizes @email.unc.edu, @ad.unc.edu, and @live.unc.edu aliases to @unc.edu', () => {
+    expect(validatePublicCheckInEmail('  Jane.Doe@UNC.EDU ')).toBe(
+      'jane.doe@unc.edu',
+    );
+    expect(validatePublicCheckInEmail('Jane.Doe@email.unc.edu')).toBe(
+      'jane.doe@unc.edu',
+    );
+    expect(validatePublicCheckInEmail('alex@AD.UNC.EDU')).toBe('alex@unc.edu');
+    expect(validatePublicCheckInEmail('sam.heel@live.unc.edu')).toBe(
+      'sam.heel@unc.edu',
+    );
+  });
+
+  it('rejects blank, invalid, or non-UNC email inputs', () => {
+    expect(() => validatePublicCheckInEmail('   ')).toThrow(
+      'Enter your @unc.edu email address.',
+    );
+    expect(() => validatePublicCheckInEmail('student@gmail.com')).toThrow(
+      'Please enter a valid @unc.edu email address.',
+    );
+    expect(() => validatePublicCheckInEmail('not-an-email')).toThrow(
+      'Please enter a valid @unc.edu email address.',
+    );
   });
 });

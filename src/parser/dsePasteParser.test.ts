@@ -36,12 +36,13 @@ describe('DsePasteSource', () => {
     ]);
   });
 
-  it('handles shifted columns, UNC email variants, CRLF, and blank lines', () => {
+  it('handles shifted columns, UNC subdomain email normalization, CRLF, and blank lines', () => {
     const input = [
       '',
       '  ',
       'Alex Tarheel\tSenior\talex@ad.unc.edu\tPending',
       'Sam Heel\t\t\t919-555-0199\tsam.heel@live.unc.edu\tDisapproved',
+      'Morgan Blue\tFreshman\tMorgan.Blue@Email.UNC.edu\tApproved-Active',
       'Chris Ram\tSophomore\tSO\t  CHRIS@UNC.EDU  \tApproved-Active',
       '',
     ].join('\r\n');
@@ -52,14 +53,19 @@ describe('DsePasteSource', () => {
     expect(result.duplicates).toBe(0);
     expect(result.records).toEqual([
       {
-        unc_email: 'alex@ad.unc.edu',
+        unc_email: 'alex@unc.edu',
         name: 'Alex Tarheel',
         dse_status: 'Pending',
       },
       {
-        unc_email: 'sam.heel@live.unc.edu',
+        unc_email: 'sam.heel@unc.edu',
         name: 'Sam Heel',
         dse_status: 'Disapproved',
+      },
+      {
+        unc_email: 'morgan.blue@unc.edu',
+        name: 'Morgan Blue',
+        dse_status: 'Approved-Active',
       },
       {
         unc_email: 'chris@unc.edu',
@@ -100,12 +106,12 @@ describe('DsePasteSource', () => {
     });
   });
 
-  it('deduplicates repeated unc_email rows case-insensitively and counts duplicates', () => {
+  it('deduplicates repeated unc_email rows across case and @email/@ad/@live aliases', () => {
     const input = [
-      'Taylor Swift\tSenior\ttaylor@unc.edu\tApproved-Active',
-      'Taylor Swift\tSenior\tTAYLOR@unc.edu\tApproved-Active',
+      'Taylor Swift\tSenior\ttaylor@email.unc.edu\tApproved-Active',
+      'Taylor Swift\tSenior\tTAYLOR@ad.unc.edu\tApproved-Active',
       'Taylor Swift\tSenior\t taylor@unc.edu \tPending',
-      'Jordan Lee\tJunior\tjordan@unc.edu\tPending',
+      'Jordan Lee\tJunior\tjordan@live.unc.edu\tPending',
     ].join('\n');
 
     const result = parser.parse(input);

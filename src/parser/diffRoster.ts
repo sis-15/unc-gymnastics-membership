@@ -1,3 +1,4 @@
+import { normalizeUncEmail } from '../lib/email';
 import type { NormalizedDseRecord } from './ComplianceSource';
 
 /**
@@ -50,7 +51,7 @@ export function diffRoster(
 ): RosterDiffResult {
   const existingByEmail = new Map<string, ExistingTermMembership>();
   for (const existing of existingMemberships) {
-    existingByEmail.set(existing.unc_email.trim().toLowerCase(), existing);
+    existingByEmail.set(normalizeUncEmail(existing.unc_email), existing);
   }
 
   const toInsert: NormalizedDseRecord[] = [];
@@ -60,7 +61,7 @@ export function diffRoster(
   const seenEmails = new Set<string>();
 
   for (const record of parsedRecords) {
-    const email = record.unc_email.trim().toLowerCase();
+    const email = normalizeUncEmail(record.unc_email);
     if (seenEmails.has(email)) {
       continue;
     }

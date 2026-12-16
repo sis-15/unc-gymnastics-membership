@@ -344,15 +344,12 @@ describe('reconcileDueFlowPayments & reconcileDueFlowAll', () => {
           buyerEmail: 'parent.heel@gmail.com',
         },
       ],
-      [
-        ...MEMBERS,
-        { unc_email: 'jane.doe@ad.unc.edu', payment_emails: [] },
-      ],
+      MEMBERS,
       { memberEmailsById, termStartDate: '2027-01-01' },
     );
 
     expect(storeOnly.matched).toHaveLength(2);
-    expect(storeOnly.matched[0].unc_email).toBe('jane.doe@ad.unc.edu');
+    expect(storeOnly.matched[0].unc_email).toBe('jane.doe@unc.edu');
     expect(storeOnly.matched[1]).toMatchObject({
       unc_email: 'sam.heel@unc.edu',
       matched_via: 'payment_emails',
@@ -516,6 +513,101 @@ describe('competition store order reconciliation', () => {
         unc_email: 'sam.heel@unc.edu',
         payment_status: 'paid',
         amount_paid: 120,
+      },
+    ]);
+  });
+});
+
+describe('UNC subdomain email normalization', () => {
+  it('normalizes @email.unc.edu, @ad.unc.edu, and @live.unc.edu across members, custom fields, buyerEmail, and competition matching', () => {
+    const memberEmailsById = buildDueFlowMemberEmailMap([
+      { id: 'mem_email', email: 'Jane.Doe@email.unc.edu' },
+      { id: 'mem_ad', email: 'Sam.Heel@ad.unc.edu' },
+    ]);
+
+    expect(memberEmailsById.get('mem_email')).toBe('jane.doe@unc.edu');
+    expect(memberEmailsById.get('mem_ad')).toBe('sam.heel@unc.edu');
+
+    const normalizedOrder = normalizeDueFlowStoreOrder(
+      {
+        id: 'ord_alias_custom',
+        status: 'paid',
+        amount: '45.00',
+        createdAt: '2027-01-20T12:00:00Z',
+        buyerEmail: 'Jane.Doe@ad.unc.edu',
+        customFields: [{ label: 'UNC Email', value: 'Sam.Heel@email.unc.edu' }],
+      },
+      { memberEmailsById },
+    );
+
+    expect(normalizedOrder).toMatchObject({
+      payer_email: 'sam.heel@unc.edu',
+      unc_email_input: 'sam.heel@unc.edu',
+      candidate_emails: ['sam.heel@unc.edu', 'jane.doe@unc.edu'],
+    });
+
+    const reconciled = reconcileDueFlowAll(
+      [
+        {
+          id: 'pay_email_alias',
+          memberId: 'mem_email',
+          status: 'paid',
+          amount: '45.00',
+          paidAt: '2027-01-21T12:00:00Z',
+        },
+      ],
+      [
+        {
+          id: 'ord_ad_buyer',
+          status: 'completed',
+          amount: '45.00',
+          createdAt: '2027-01-22T12:00:00Z',
+          buyerEmail: 'Sam.Heel@ad.unc.edu',
+        },
+        {
+          id: 'ord_comp_email_alias',
+          status: 'paid',
+          listingId: 'lst_meet_alias',
+          amount: '35.00',
+          paidAt: '2027-01-23T12:00:00Z',
+          buyerEmail: 'applepay@icloud.com',
+          customFields: [
+            { label: 'Student Email', value: 'Jane.Doe@email.unc.edu' },
+          ],
+        },
+      ],
+      MEMBERS,
+      {
+        memberEmailsById,
+        termStartDate: '2027-01-01',
+        activeCompetitions: [
+          {
+            id: 'comp_alias',
+            name: 'Tar Heel Invitational',
+            dueflow_listing_id: 'lst_meet_alias',
+          },
+        ],
+        competitionMembers: [
+          {
+            competition_id: 'comp_alias',
+            unc_email: 'jane.doe@unc.edu',
+            payment_status: 'unpaid',
+          },
+        ],
+      },
+    );
+
+    expect(reconciled.matched.map((m) => m.unc_email)).toEqual([
+      'jane.doe@unc.edu',
+      'sam.heel@unc.edu',
+    ]);
+    expect(reconciled.unmatched).toEqual([]);
+    expect(reconciled.competitionUpdates).toEqual([
+      {
+        competition_id: 'comp_alias',
+        unc_email: 'jane.doe@unc.edu',
+        payment_status: 'paid',
+        amount_paid: 35,
       },
     ]);
   });

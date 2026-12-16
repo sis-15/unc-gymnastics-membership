@@ -282,7 +282,11 @@ SECURITY DEFINER
 SET search_path = public
 AS $$
 DECLARE
-  v_email TEXT := lower(btrim(COALESCE(input_email, '')));
+  v_email TEXT := regexp_replace(
+    lower(btrim(COALESCE(input_email, ''))),
+    '@(email|ad|live)\.unc\.edu$',
+    '@unc.edu'
+  );
   v_active_term_id TEXT;
   v_dues_required BOOLEAN := false;
   v_member_exists BOOLEAN := false;

@@ -23,6 +23,7 @@ import type {
   Term,
   UnmatchedPayment,
 } from '../types/database';
+import { normalizeUncEmail } from './email';
 import { requireSupabase } from './supabase';
 
 const EMAIL_VALIDATION_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -320,14 +321,18 @@ export async function addMemberPaymentEmail(
   currentPaymentEmails: readonly string[],
   rawEmail: string,
 ): Promise<void> {
-  const normalized = rawEmail.trim().toLowerCase();
+  const normalized = normalizeUncEmail(rawEmail);
   if (!EMAIL_VALIDATION_REGEX.test(normalized)) {
     throw new Error('Please enter a valid email address.');
   }
-  if (normalized === uncEmail.trim().toLowerCase()) {
+  if (normalized === normalizeUncEmail(uncEmail)) {
     throw new Error('Primary UNC email is already linked automatically.');
   }
-  if (currentPaymentEmails.includes(normalized)) {
+  if (
+    currentPaymentEmails.some(
+      (existing) => normalizeUncEmail(existing) === normalized,
+    )
+  ) {
     throw new Error('That payment email is already linked to this member.');
   }
 
@@ -499,13 +504,15 @@ export async function resolveUnmatchedPayment(
   activeTermId: string,
 ): Promise<void> {
   const supabase = requireSupabase();
-  const normalizedPayerEmail = payment.payer_email.trim().toLowerCase();
+  const normalizedPayerEmail = normalizeUncEmail(payment.payer_email);
 
   // 1. Append payer_email to members.payment_emails if not already linked
   if (
     normalizedPayerEmail &&
-    normalizedPayerEmail !== member.unc_email.trim().toLowerCase() &&
-    !member.payment_emails.includes(normalizedPayerEmail)
+    normalizedPayerEmail !== normalizeUncEmail(member.unc_email) &&
+    !member.payment_emails.some(
+      (existing) => normalizeUncEmail(existing) === normalizedPayerEmail,
+    )
   ) {
     const { error: memberError } = await supabase
       .from('members')

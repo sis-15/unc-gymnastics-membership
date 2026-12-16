@@ -1,4 +1,7 @@
 import type { DuesPlan, StoreItem } from '../types/database';
+import { normalizeUncEmail } from './email';
+
+const CHECK_IN_EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 const supabaseUrl =
   import.meta.env.VITE_SUPABASE_URL?.trim().replace(/\/+$/, '') ?? '';
@@ -185,6 +188,22 @@ export async function fetchPublicCheckInConfig(): Promise<PublicCheckInConfig> {
 }
 
 /**
+ * Trims, lowercases, and normalizes UNC subdomain aliases
+ * (`@email.unc.edu`, `@ad.unc.edu`, `@live.unc.edu`) to `@unc.edu`, ensuring
+ * the input is a valid `@unc.edu` email address.
+ */
+export function validatePublicCheckInEmail(inputEmail: string): string {
+  const normalized = normalizeUncEmail(inputEmail);
+  if (!normalized) {
+    throw new Error('Enter your @unc.edu email address.');
+  }
+  if (!CHECK_IN_EMAIL_REGEX.test(normalized) || !normalized.endsWith('@unc.edu')) {
+    throw new Error('Please enter a valid @unc.edu email address.');
+  }
+  return normalized;
+}
+
+/**
  * Calls the narrowly scoped `check_in_status` Postgres RPC with the anon key.
  * Returns only the matching member's clearance status and active competition
  * roster entries—never exposes club member lists.
@@ -192,10 +211,7 @@ export async function fetchPublicCheckInConfig(): Promise<PublicCheckInConfig> {
 export async function checkInStatus(
   inputEmail: string,
 ): Promise<import('../types/database').PublicCheckInStatusResult> {
-  const normalized = inputEmail.trim().toLowerCase();
-  if (!normalized) {
-    throw new Error('Enter your @unc.edu email address.');
-  }
+  const normalized = validatePublicCheckInEmail(inputEmail);
 
   if (!supabaseUrl || !supabaseAnonKey) {
     throw new Error('Club check-in service is not configured yet.');

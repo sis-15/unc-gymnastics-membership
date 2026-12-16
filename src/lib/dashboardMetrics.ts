@@ -1,4 +1,5 @@
 import type { CurrentTermMembership } from '../types/database';
+import { normalizeUncEmail } from './email';
 
 export type ExceptionBadgeKind = 'not_present' | 'dse_incomplete' | 'dues_unpaid';
 
@@ -88,20 +89,26 @@ export function filterMembers(
   members: readonly CurrentTermMembership[],
   query: string,
 ): CurrentTermMembership[] {
-  const normalized = query.trim().toLowerCase();
-  if (!normalized) {
+  const rawNormalized = query.trim().toLowerCase();
+  if (!rawNormalized) {
     return [...members];
   }
+  const uncNormalized = normalizeUncEmail(rawNormalized);
 
   return members.filter((member) => {
-    if (member.name.toLowerCase().includes(normalized)) {
+    if (member.name.toLowerCase().includes(rawNormalized)) {
       return true;
     }
-    if (member.unc_email.toLowerCase().includes(normalized)) {
+    const memberEmail = member.unc_email.toLowerCase();
+    if (
+      memberEmail.includes(rawNormalized) ||
+      memberEmail.includes(uncNormalized)
+    ) {
       return true;
     }
-    return member.payment_emails.some((email) =>
-      email.toLowerCase().includes(normalized),
-    );
+    return member.payment_emails.some((email) => {
+      const lower = email.toLowerCase();
+      return lower.includes(rawNormalized) || lower.includes(uncNormalized);
+    });
   });
 }

@@ -1,3 +1,4 @@
+import { normalizeUncEmail } from '../lib/email';
 import type {
   ComplianceParseResult,
   ComplianceSource,
@@ -52,7 +53,7 @@ function extractEmail(cells: string[]): string | null {
   for (const cell of cells) {
     const match = EMAIL_REGEX.exec(cell);
     if (match) {
-      return match[0].trim().toLowerCase();
+      return normalizeUncEmail(match[0]);
     }
   }
   return null;
