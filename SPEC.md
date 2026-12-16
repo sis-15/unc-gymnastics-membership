@@ -71,11 +71,13 @@ Row Level Security (RLS) is enabled on all tables. Authenticated officers have f
   - `id` (UUID, PRIMARY KEY), `imported_by` (UUID), `created_at` (TIMESTAMPTZ), `records_processed` (INT), `new_members` (INT), `updated_members` (INT), `status_changes` (INT)
 - **`unmatched_payments`**
   - `id` (UUID, PRIMARY KEY), `dueflow_payment_id` (TEXT, UNIQUE), `payer_email` (TEXT), `amount_paid` (NUMERIC), `plan_type` (TEXT), `paid_at` (TIMESTAMPTZ), `resolved_member_email` (TEXT, nullable FK -> `members.unc_email`), `created_at` (TIMESTAMPTZ)
-- **`competitions`** & **`competition_members`** (Phase 2 schema)
-  - `competitions`: `id` (UUID, PK), `term_id` (FK -> `terms.id`), `name`, `location`, `meet_date`, `registration_deadline`, `dueflow_url`, `dueflow_listing_id`, `is_active`
-  - `competition_members`: `id` (UUID, PK), `competition_id` (FK -> `competitions.id`), `unc_email` (FK -> `members.unc_email`), `fee_status`, `amount_paid`, `events` (`TEXT[]`), `notes`, `UNIQUE (competition_id, unc_email)`
+- **`competitions`** & **`competition_members`** (Phase 2)
+  - `competitions`: `id` (UUID, PK), `term_id` (FK -> `terms.id`), `name`, `location`, `event_date`, `registration_deadline`, `dueflow_url`, `dueflow_listing_id`, `is_active`
+  - `competition_members`: `id` (UUID, PK), `competition_id` (FK -> `competitions.id`), `unc_email` (FK -> `members.unc_email`), `payment_status` (`'unpaid' | 'paid' | 'waived'`), `amount_paid`, `events` (`TEXT[]`), `notes`, `UNIQUE (competition_id, unc_email)`
 - **`current_term_memberships`** (SQL view, `security_invoker = true`)
   - Joins `term_memberships`, `members`, and `settings` on `active_term_id` and computes `is_active`.
+- **`check_in_status(input_email TEXT)`** (`SECURITY DEFINER` RPC)
+  - Narrowly scoped lookup callable by `anon` and `authenticated` that returns clearance status and active `competitions` rows for an exact normalized `unc_email` without exposing member lists or notes.
 
 ## 5. Membership Eligibility Logic
 
@@ -113,12 +115,14 @@ _Note: Annual payers (`plan_type = 'annual'`) have `dues_status = 'paid'` applie
 - **Term Cutoff & Filtering:** Skips non-paid/refunded records and any record whose `paidAt` / `createdAt` is earlier than the active term's `terms.start_date`.
 - **Matching:**
   - **Store orders (`/v1/store/orders`):** Checks custom field values on the order/line items for an `@unc.edu` email first, then guest/buyer email (`buyerEmail`, `customerEmail`, `email`, `buyer.email`), then `memberId` lookup in `/v1/members`.
+    - Orders whose `dueflow_listing_id` or line-item/order name matches an active competition in `competitions` update rostered athletes in `competition_members` from `unpaid` to `paid` (never downgrading `paid`/`waived` and never cross-contaminating regular semester `term_memberships`).
   - **Direct payments (`/v1/payments`):** Resolves `memberId` via `/v1/members` (falling back to payer/custom fields).
   - Matches extracted emails against `members.unc_email` first, then `members.payment_emails`. Matched members are marked `paid` in `term_memberships`; unmatched records are upserted into `unmatched_payments` for 2-click manual linking in `/admin`.
 
 ## 8. Views & Workflows
 
 - **Public Check-In Page (`/`):**
+  - **Status Check-In Lookup:** `@unc.edu` lookup calling `check_in_status(input_email)` to display main practice clearance plus secondary competition meet cards (meet name, `Paid` / `Unpaid` / `Waived` status, and direct **Pay Meet Fee** button when unpaid).
   - Clean 3-step guide: (1) Register + Sign Waiver (`Open DSE`), (2) Pay Club Dues (`Pay Dues` button(s) from active `dues_plans`, collapsed to a single button if all active URLs match or falling back to `clubLinks.ts`; marked optional when `dues_required = false`), (3) Join **TeamReach** (group code + copy button; admin approval enabled).
   - **Merch & Leotards** section (shown only when at least one `store_items` row has `is_active = true`): lists drops grouped/tagged by `Merch` or `Leotard`, optional order deadline (`Order by Mon D`), and a direct **Order on DueFlow** button.
 - **Officer Dashboard (`/admin`, Auth Required):**
@@ -129,11 +133,12 @@ _Note: Annual payers (`plan_type = 'annual'`) have `dues_status = 'paid'` applie
   - **All Members** tab: Searchable by name/email with inline `dues_status` updates and `payment_emails` linking.
   - **Terms & Links** tab: Inline-editable per-semester Term Manager (create term, edit name/year/start date, switch `active_term_id` with confirmation) and Dues Checkout Links table (add, inline edit, activate/deactivate, delete).
   - **Merch** tab: Manage `store_items` (add, inline edit, activate/deactivate, delete merch/leotard DueFlow Store drops).
+  - **Competitions** tab: Manage meets for the active term (`name`, `event_date`, `dueflow_url`, `dueflow_listing_id`, `is_active`) and per-meet rosters (add/remove club members, filter `unpaid`/`paid`/`waived`, toggle `payment_status`, edit `notes`).
 
 ## 9. Planned Future Phases
 
 1. **Phase 1 — Merchandise & Leotards (Implemented):** Added `store_items` schema + RLS, `/admin` **Merch** tab, and the public **Merch & Leotards** section backed by DueFlow Store listings.
-2. **Phase 2 — Competition Team Travel & Meet Fees:** Track competition-team meet sign-ups, travel/meet fee payments via DueFlow, and per-meet DSE + fee eligibility checks.
+2. **Phase 2 — Competition Team Travel & Meet Fees (Implemented):** Added `competitions`, `competition_members`, `check_in_status(input_email)` RPC, `/admin` **Competitions** tab, isolated DueFlow Store competition order reconciliation, and public meet fee status cards.
 
 ## 10. Handoff & Security
 

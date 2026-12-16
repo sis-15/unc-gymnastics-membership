@@ -74,12 +74,14 @@ export interface UnmatchedPayment {
   created_at: string;
 }
 
+export type CompetitionPaymentStatus = 'unpaid' | 'paid' | 'waived';
+
 export interface Competition {
   id: string;
   term_id: string;
   name: string;
   location: string | null;
-  meet_date: string;
+  event_date: string;
   registration_deadline: string | null;
   dueflow_url: string | null;
   dueflow_listing_id: string | null;
@@ -90,8 +92,26 @@ export interface CompetitionMember {
   id: string;
   competition_id: string;
   unc_email: string;
-  fee_status: DuesStatus;
+  member_name?: string;
+  payment_status: CompetitionPaymentStatus;
   amount_paid: number | null;
   events: string[];
   notes: string | null;
+}
+
+export interface PublicCompetitionStatus {
+  competition_id: string;
+  name: string;
+  event_date: string;
+  payment_status: CompetitionPaymentStatus;
+  dueflow_url: string | null;
+}
+
+export interface PublicCheckInStatusResult {
+  found: boolean;
+  dse_status: string | null;
+  dues_status: DuesStatus | null;
+  dues_required: boolean;
+  is_active: boolean;
+  competitions: PublicCompetitionStatus[];
 }

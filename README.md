@@ -38,11 +38,11 @@ See [SPEC.md](./SPEC.md) for the full technical specification and schema details
 - **Minimal PII:** Only `unc_email`, `name`, `payment_emails`, `dse_status`, and `dues_status` are stored. Never store PIDs, waivers, phone numbers, emergency contacts, gender, CPR certs, or DSE role flags (`D`, `SO`).
 - **No Frontend Secrets:** Never place `DUEFLOW_API_TOKEN` or the Supabase `service_role` key in Vite environment variables or frontend code.
 - **No Hard Deletes on Sync:** Members missing from an idempotent DSE paste are flagged `not_present` for officer review rather than deleted.
-- **RLS Enforcement:** Authenticated officers have full read/write access; `anon` may only `SELECT` non-PII `settings`, `terms`, and active `dues_plans` (`is_active = true`). `members`, `term_memberships`, `import_logs`, `unmatched_payments`, and `current_term_memberships` are completely blocked from `anon` queries.
+- **RLS Enforcement:** Authenticated officers have full read/write access; `anon` may only `SELECT` non-PII `settings`, `terms`, active `dues_plans` (`is_active = true`), and active `store_items` (`is_active = true`), plus call the scoped `check_in_status(input_email)` RPC for exact-email check-in lookup. `members`, `term_memberships`, `competitions`, `competition_members`, `import_logs`, `unmatched_payments`, and `current_term_memberships` are blocked from `anon` table reads.
 
 ## Deploying the DueFlow Edge Function
 
-The `sync-dueflow` Edge Function runs server-side in Supabase Deno, keeps `DUEFLOW_API_TOKEN` out of the browser bundle, and reconciles both `GET /v1/payments` and `GET /v1/store/orders` (using `/v1/members` for `memberId` lookups and `terms.start_date` to filter out prior-term charges).
+The `sync-dueflow` Edge Function runs server-side in Supabase Deno, keeps `DUEFLOW_API_TOKEN` out of the browser bundle, and reconciles both `GET /v1/payments` and `GET /v1/store/orders` (using `/v1/members` for `memberId` lookups, `terms.start_date` to filter out prior-term charges, and `competitions.dueflow_listing_id` / meet name matching to upgrade rostered competition athletes from `unpaid` to `paid` without cross-contaminating semester dues).
 
 Your DueFlow API token requires the following scopes:
 - `payments:read`

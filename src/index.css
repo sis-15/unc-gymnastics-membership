@@ -1269,6 +1269,103 @@ code {
   color: var(--navy);
 }
 
+/* Competition Roster & Notes */
+.inline-roster-add {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.inline-note-edit {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* Public Check-In Status Lookup & Meet Status Cards */
+.checkin-lookup-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.checkin-lookup-form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.checkin-lookup-form input {
+  flex: 1 1 220px;
+  min-width: 0;
+  padding: 9px 11px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  font-family: inherit;
+  font-size: 14px;
+  color: var(--text);
+  background: var(--surface);
+}
+
+.checkin-lookup-form input:focus {
+  outline: 2px solid var(--carolina);
+  outline-offset: 1px;
+  border-color: var(--carolina);
+}
+
+.lookup-result {
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.lookup-status-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.lookup-competitions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.lookup-comp-card {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+
+.lookup-comp-info {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.lookup-comp-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  font-size: 12.5px;
+}
+
 @media (max-width: 560px) {
   .cards-grid,
   .compact-term-grid,
@@ -1285,7 +1382,8 @@ code {
     flex-basis: 100%;
   }
 
-  .btn-tap {
+  .btn-tap,
+  .checkin-lookup-form .btn {
     width: 100%;
   }
 

@@ -138,7 +138,7 @@ CREATE TABLE IF NOT EXISTS public.competitions (
   term_id TEXT NOT NULL REFERENCES public.terms (id) ON DELETE RESTRICT ON UPDATE CASCADE,
   name TEXT NOT NULL,
   location TEXT,
-  meet_date DATE NOT NULL,
+  event_date DATE NOT NULL,
   registration_deadline DATE,
   dueflow_url TEXT,
   dueflow_listing_id TEXT,
@@ -151,19 +151,43 @@ CREATE TABLE IF NOT EXISTS public.competition_members (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   competition_id UUID NOT NULL REFERENCES public.competitions (id) ON DELETE CASCADE,
   unc_email TEXT NOT NULL REFERENCES public.members (unc_email) ON DELETE RESTRICT ON UPDATE CASCADE,
-  fee_status TEXT NOT NULL DEFAULT 'unpaid',
+  payment_status TEXT NOT NULL DEFAULT 'unpaid',
   amount_paid NUMERIC(10, 2),
   events TEXT[] NOT NULL DEFAULT '{}',
   notes TEXT,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   CONSTRAINT competition_members_unique_member UNIQUE (competition_id, unc_email),
-  CONSTRAINT competition_members_fee_status_check CHECK (
-    fee_status IN ('unpaid', 'paid', 'exempt')
+  CONSTRAINT competition_members_payment_status_check CHECK (
+    payment_status IN ('unpaid', 'paid', 'waived')
   ),
   CONSTRAINT competition_members_amount_paid_check CHECK (
     amount_paid IS NULL OR amount_paid >= 0
   )
 );
+
+-- Idempotent migration if Phase 2 tables were created earlier with meet_date / fee_status
+DO $$
+BEGIN
+  IF EXISTS (
+    SELECT 1 FROM information_schema.columns
+    WHERE table_schema = 'public' AND table_name = 'competitions' AND column_name = 'meet_date'
+  ) THEN
+    ALTER TABLE public.competitions RENAME COLUMN meet_date TO event_date;
+  END IF;
+
+  IF EXISTS (
+    SELECT 1 FROM information_schema.columns
+    WHERE table_schema = 'public' AND table_name = 'competition_members' AND column_name = 'fee_status'
+  ) THEN
+    ALTER TABLE public.competition_members DROP CONSTRAINT IF EXISTS competition_members_fee_status_check;
+    ALTER TABLE public.competition_members RENAME COLUMN fee_status TO payment_status;
+    UPDATE public.competition_members SET payment_status = 'waived' WHERE payment_status = 'exempt';
+    ALTER TABLE public.competition_members
+      ADD CONSTRAINT competition_members_payment_status_check CHECK (
+        payment_status IN ('unpaid', 'paid', 'waived')
+      );
+  END IF;
+END $$;
 
 -- ============================================================================
 -- 2. INDEXES
@@ -182,7 +206,7 @@ CREATE INDEX IF NOT EXISTS idx_store_items_active_sort
   ON public.store_items (is_active, sort_order, created_at);
 
 CREATE INDEX IF NOT EXISTS idx_competitions_term_date
-  ON public.competitions (term_id, meet_date);
+  ON public.competitions (term_id, event_date);
 
 CREATE INDEX IF NOT EXISTS idx_competition_members_email
   ON public.competition_members (unc_email);
@@ -242,6 +266,95 @@ JOIN public.settings AS s
 
 REVOKE ALL ON public.current_term_memberships FROM anon;
 GRANT SELECT ON public.current_term_memberships TO authenticated;
+
+-- Narrowly scoped public check-in RPC (never exposes member lists or notes to anon)
+CREATE OR REPLACE FUNCTION public.check_in_status(input_email TEXT)
+RETURNS TABLE (
+  found BOOLEAN,
+  dse_status TEXT,
+  dues_status TEXT,
+  dues_required BOOLEAN,
+  is_active BOOLEAN,
+  competitions JSONB
+)
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_email TEXT := lower(btrim(COALESCE(input_email, '')));
+  v_active_term_id TEXT;
+  v_dues_required BOOLEAN := false;
+  v_member_exists BOOLEAN := false;
+  v_dse_status TEXT;
+  v_dues_status TEXT;
+  v_is_active BOOLEAN := false;
+  v_competitions JSONB := '[]'::jsonb;
+BEGIN
+  SELECT s.active_term_id, s.dues_required
+  INTO v_active_term_id, v_dues_required
+  FROM public.settings AS s
+  WHERE s.id = 1;
+
+  IF v_email = '' THEN
+    RETURN QUERY SELECT false, NULL::TEXT, NULL::TEXT, COALESCE(v_dues_required, false), false, '[]'::jsonb;
+    RETURN;
+  END IF;
+
+  SELECT EXISTS (
+    SELECT 1 FROM public.members AS m WHERE m.unc_email = v_email
+  ) INTO v_member_exists;
+
+  IF NOT v_member_exists THEN
+    RETURN QUERY SELECT false, NULL::TEXT, NULL::TEXT, COALESCE(v_dues_required, false), false, '[]'::jsonb;
+    RETURN;
+  END IF;
+
+  SELECT
+    tm.dse_status,
+    tm.dues_status,
+    (
+      tm.dse_status = 'Approved-Active'
+      AND (tm.dues_status = 'paid' OR COALESCE(v_dues_required, false) = false)
+    )
+  INTO v_dse_status, v_dues_status, v_is_active
+  FROM public.term_memberships AS tm
+  WHERE tm.unc_email = v_email
+    AND tm.term_id = v_active_term_id;
+
+  SELECT COALESCE(
+    jsonb_agg(
+      jsonb_build_object(
+        'competition_id', c.id,
+        'name', c.name,
+        'event_date', c.event_date,
+        'payment_status', cm.payment_status,
+        'dueflow_url', c.dueflow_url
+      )
+      ORDER BY c.event_date ASC, c.name ASC
+    ),
+    '[]'::jsonb
+  )
+  INTO v_competitions
+  FROM public.competition_members AS cm
+  JOIN public.competitions AS c
+    ON c.id = cm.competition_id
+  WHERE cm.unc_email = v_email
+    AND c.is_active = true
+    AND c.term_id = v_active_term_id;
+
+  RETURN QUERY SELECT
+    true,
+    COALESCE(v_dse_status, 'not_present'),
+    COALESCE(v_dues_status, 'unpaid'),
+    COALESCE(v_dues_required, false),
+    COALESCE(v_is_active, false),
+    v_competitions;
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.check_in_status(TEXT) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.check_in_status(TEXT) TO anon, authenticated;
 
 -- ============================================================================
 -- 5. ROW LEVEL SECURITY (RLS) & GRANTS

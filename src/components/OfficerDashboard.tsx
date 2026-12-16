@@ -4,23 +4,30 @@ import {
   filterMembers,
 } from '../lib/dashboardMetrics';
 import {
+  addCompetitionMember,
   addMemberPaymentEmail,
+  createCompetition,
   createDuesPlan,
   createStoreItem,
   createTerm,
+  deleteCompetition,
   deleteDuesPlan,
   deleteStoreItem,
   fetchDashboardData,
   importDseRoster,
   invokeDueFlowSync,
+  removeCompetitionMember,
   removeMemberPaymentEmail,
   resolveUnmatchedPayment,
   setActiveTerm,
+  updateCompetition,
+  updateCompetitionMember,
   updateDuesPlan,
   updateDuesRequired,
   updateMemberDuesStatus,
   updateStoreItem,
   updateTerm,
+  type CompetitionInput,
   type CreateTermInput,
   type DashboardData,
   type DseImportSummary,
@@ -31,10 +38,12 @@ import {
 } from '../lib/membershipApi';
 import { requireSupabase } from '../lib/supabase';
 import type {
+  CompetitionPaymentStatus,
   CurrentTermMembership,
   DuesStatus,
   UnmatchedPayment,
 } from '../types/database';
+import { CompetitionsPanel } from './CompetitionsPanel';
 import { DseImportPanel } from './DseImportPanel';
 import { MembersTable } from './MembersTable';
 import { MerchPanel } from './MerchPanel';
@@ -47,7 +56,7 @@ interface OfficerDashboardProps {
   onNavigateHome: () => void;
 }
 
-type RosterTab = 'exceptions' | 'all' | 'terms' | 'merch';
+type RosterTab = 'exceptions' | 'all' | 'terms' | 'merch' | 'competitions';
 
 function formatTimestamp(iso: string | null): string {
   if (!iso) {
@@ -290,6 +299,45 @@ export function OfficerDashboard({
     await loadData();
   }
 
+  async function handleCreateCompetition(input: CompetitionInput) {
+    await createCompetition(input);
+    await loadData();
+  }
+
+  async function handleUpdateCompetition(
+    competitionId: string,
+    input: Partial<CompetitionInput>,
+  ) {
+    await updateCompetition(competitionId, input);
+    await loadData();
+  }
+
+  async function handleDeleteCompetition(competitionId: string) {
+    await deleteCompetition(competitionId);
+    await loadData();
+  }
+
+  async function handleAddCompetitionMember(
+    competitionId: string,
+    uncEmail: string,
+  ) {
+    await addCompetitionMember(competitionId, uncEmail);
+    await loadData();
+  }
+
+  async function handleUpdateCompetitionMember(
+    rosterId: string,
+    input: { payment_status?: CompetitionPaymentStatus; notes?: string | null },
+  ) {
+    await updateCompetitionMember(rosterId, input);
+    await loadData();
+  }
+
+  async function handleRemoveCompetitionMember(rosterId: string) {
+    await removeCompetitionMember(rosterId);
+    await loadData();
+  }
+
   async function handleSignOut() {
     const supabase = requireSupabase();
     await supabase.auth.signOut();
@@ -377,8 +425,11 @@ export function OfficerDashboard({
           <div className="alert-row">
             <span>
               <strong>DueFlow sync complete:</strong> Processed{' '}
-              {dueFlowSummary.processed} · Matched {dueFlowSummary.matched} ·
-              Unmatched {dueFlowSummary.unmatched} · Skipped{' '}
+              {dueFlowSummary.processed} · Matched {dueFlowSummary.matched}
+              {dueFlowSummary.competitionMatched
+                ? ` (${dueFlowSummary.competitionMatched} meet)`
+                : ''}{' '}
+              · Unmatched {dueFlowSummary.unmatched} · Skipped{' '}
               {dueFlowSummary.skipped}
             </span>
             <button
@@ -472,6 +523,15 @@ export function OfficerDashboard({
             >
               Merch ({data?.storeItems.length ?? 0})
             </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'competitions'}
+              className={`tab-btn ${activeTab === 'competitions' ? 'is-active' : ''}`}
+              onClick={() => setActiveTab('competitions')}
+            >
+              Competitions ({data?.competitions.filter((c) => c.term_id === data.settings.active_term_id).length ?? 0})
+            </button>
           </div>
 
           {activeTab === 'all' && (
@@ -531,12 +591,25 @@ export function OfficerDashboard({
             onUpdateDuesPlan={handleUpdateDuesPlan}
             onDeleteDuesPlan={handleDeleteDuesPlan}
           />
-        ) : (
+        ) : activeTab === 'merch' ? (
           <MerchPanel
             storeItems={data?.storeItems ?? []}
             onCreateStoreItem={handleCreateStoreItem}
             onUpdateStoreItem={handleUpdateStoreItem}
             onDeleteStoreItem={handleDeleteStoreItem}
+          />
+        ) : (
+          <CompetitionsPanel
+            activeTermId={data?.settings.active_term_id ?? ''}
+            competitions={data?.competitions ?? []}
+            competitionMembers={data?.competitionMembers ?? []}
+            clubMembers={data?.clubMembers ?? []}
+            onCreateCompetition={handleCreateCompetition}
+            onUpdateCompetition={handleUpdateCompetition}
+            onDeleteCompetition={handleDeleteCompetition}
+            onAddCompetitionMember={handleAddCompetitionMember}
+            onUpdateCompetitionMember={handleUpdateCompetitionMember}
+            onRemoveCompetitionMember={handleRemoveCompetitionMember}
           />
         )}
       </section>

@@ -1,11 +1,16 @@
-import { useEffect, useState, type MouseEvent } from 'react';
+import { useEffect, useState, type FormEvent, type MouseEvent } from 'react';
 import { clubLinks } from '../config/clubLinks';
 import {
+  checkInStatus,
   fetchPublicCheckInConfig,
   formatOrderDeadline,
   resolvePublicCheckoutButtons,
 } from '../lib/publicSettings';
-import type { DuesPlan, StoreItem } from '../types/database';
+import type {
+  DuesPlan,
+  PublicCheckInStatusResult,
+  StoreItem,
+} from '../types/database';
 import { ThemeToggle } from './ThemeToggle';
 
 interface MemberLandingPageProps {
@@ -20,6 +25,11 @@ export function MemberLandingPage({
   const [storeItems, setStoreItems] = useState<StoreItem[]>([]);
   const [settingsFallback, setSettingsFallback] = useState(false);
   const [copiedCode, setCopiedCode] = useState(false);
+  const [lookupEmail, setLookupEmail] = useState('');
+  const [checkingStatus, setCheckingStatus] = useState(false);
+  const [lookupError, setLookupError] = useState<string | null>(null);
+  const [statusResult, setStatusResult] =
+    useState<PublicCheckInStatusResult | null>(null);
 
   useEffect(() => {
     let mounted = true;
@@ -70,6 +80,26 @@ export function MemberLandingPage({
     }
     event.preventDefault();
     onNavigateAdmin();
+  }
+
+  async function handleStatusSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!lookupEmail.trim()) {
+      return;
+    }
+    setCheckingStatus(true);
+    setLookupError(null);
+    try {
+      const result = await checkInStatus(lookupEmail);
+      setStatusResult(result);
+    } catch (err) {
+      setLookupError(
+        err instanceof Error ? err.message : 'Unable to check status.',
+      );
+      setStatusResult(null);
+    } finally {
+      setCheckingStatus(false);
+    }
   }
 
   const isLoadingSettings = duesRequired === null;
@@ -131,6 +161,123 @@ export function MemberLandingPage({
             </p>
           )}
         </header>
+
+        <section
+          className="checkin-lookup-card"
+          aria-label="Check your eligibility status"
+        >
+          <form className="checkin-lookup-form" onSubmit={handleStatusSubmit}>
+            <input
+              type="email"
+              value={lookupEmail}
+              onChange={(e) => setLookupEmail(e.target.value)}
+              placeholder="Check status with @unc.edu email…"
+              aria-label="UNC email for status check"
+              required
+            />
+            <button
+              type="submit"
+              className="btn btn-primary"
+              disabled={checkingStatus || !lookupEmail.trim()}
+            >
+              {checkingStatus ? 'Checking…' : 'Check Status'}
+            </button>
+          </form>
+
+          {lookupError && (
+            <div className="alert alert-error" role="alert">
+              {lookupError}
+            </div>
+          )}
+
+          {statusResult && (
+            <div className="lookup-result">
+              {!statusResult.found ? (
+                <div className="lookup-status-row">
+                  <span className="status-indicator status-dse_incomplete">
+                    <span className="status-dot" aria-hidden="true" />
+                    Not on roster yet — complete Step 1 below
+                  </span>
+                </div>
+              ) : (
+                <div className="lookup-status-row">
+                  <span
+                    className={`status-indicator ${
+                      statusResult.is_active
+                        ? 'status-active'
+                        : 'status-dues_unpaid'
+                    }`}
+                  >
+                    <span className="status-dot" aria-hidden="true" />
+                    {statusResult.is_active
+                      ? 'Cleared for Practice'
+                      : 'Action Needed'}
+                  </span>
+                  <span className="muted tabular-cell">
+                    DSE: <span className="tag-mono">{statusResult.dse_status}</span>{' '}
+                    · Dues:{' '}
+                    <span className="tag-mono">
+                      {statusResult.dues_required
+                        ? statusResult.dues_status
+                        : `${statusResult.dues_status} (open gym)`}
+                    </span>
+                  </span>
+                </div>
+              )}
+
+              {statusResult.competitions.length > 0 && (
+                <div className="lookup-competitions">
+                  {statusResult.competitions.map((comp) => {
+                    const statusClass =
+                      comp.payment_status === 'paid'
+                        ? 'status-active'
+                        : comp.payment_status === 'waived'
+                          ? 'status-info'
+                          : 'status-dues_unpaid';
+                    const statusLabel =
+                      comp.payment_status === 'paid'
+                        ? 'Paid'
+                        : comp.payment_status === 'waived'
+                          ? 'Waived'
+                          : 'Unpaid';
+
+                    return (
+                      <div
+                        key={comp.competition_id}
+                        className="lookup-comp-card"
+                      >
+                        <div className="lookup-comp-info">
+                          <strong className="member-name">{comp.name}</strong>
+                          <div className="lookup-comp-meta">
+                            <span className="muted tabular-cell">
+                              {comp.event_date}
+                            </span>
+                            <span className={`status-indicator ${statusClass}`}>
+                              <span className="status-dot" aria-hidden="true" />
+                              {statusLabel}
+                            </span>
+                          </div>
+                        </div>
+
+                        {comp.payment_status === 'unpaid' &&
+                          comp.dueflow_url && (
+                            <a
+                              href={comp.dueflow_url}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="btn btn-primary btn-small"
+                            >
+                              Pay Meet Fee ↗
+                            </a>
+                          )}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          )}
+        </section>
 
         <ol className="steps-list">
           <li className="step-card">

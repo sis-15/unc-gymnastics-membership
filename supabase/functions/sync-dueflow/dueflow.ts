@@ -31,16 +31,39 @@ export interface UnmatchedDueFlowPayment {
   paid_at: string;
 }
 
+export interface CompetitionPaymentUpgrade {
+  competition_id: string;
+  unc_email: string;
+  payment_status: 'paid';
+  amount_paid: number | null;
+}
+
+export interface ActiveCompetitionRule {
+  id: string;
+  name: string;
+  dueflow_listing_id: string | null;
+}
+
+export interface CompetitionRosterLookupRow {
+  competition_id: string;
+  unc_email: string;
+  payment_status: 'unpaid' | 'paid' | 'waived';
+}
+
 export interface DueFlowReconcileResult {
   processed: number;
   matched: MatchedDueFlowPayment[];
   unmatched: UnmatchedDueFlowPayment[];
+  competitionUpdates: CompetitionPaymentUpgrade[];
+  competitionMatched: number;
   skipped: number;
 }
 
 export interface NormalizePaymentOptions {
   memberEmailsById?: ReadonlyMap<string, string>;
   termStartDate?: string | null;
+  activeCompetitions?: readonly ActiveCompetitionRule[];
+  competitionMembers?: readonly CompetitionRosterLookupRow[];
 }
 
 const PAID_STATUSES = new Set([
@@ -461,6 +484,120 @@ function buildMemberEmailIndexes(members: readonly MemberLookupRow[]): {
   return { byUncEmail, byPaymentEmail };
 }
 
+function resolveMemberEmail(
+  candidates: readonly string[],
+  byUncEmail: ReadonlySet<string>,
+  byPaymentEmail: ReadonlyMap<string, string>,
+): { uncEmail: string; matchedVia: 'unc_email' | 'payment_emails' } | null {
+  for (const candidate of candidates) {
+    if (byUncEmail.has(candidate)) {
+      return { uncEmail: candidate, matchedVia: 'unc_email' };
+    }
+  }
+  for (const candidate of candidates) {
+    const linkedPrimary = byPaymentEmail.get(candidate);
+    if (linkedPrimary) {
+      return { uncEmail: linkedPrimary, matchedVia: 'payment_emails' };
+    }
+  }
+  return null;
+}
+
+function getNormalizedCandidates(
+  normalized: NormalizedDueFlowPayment,
+): string[] {
+  if (normalized.candidate_emails?.length) {
+    return normalized.candidate_emails;
+  }
+  return normalized.unc_email_input
+    ? [normalized.unc_email_input, normalized.payer_email]
+    : [normalized.payer_email];
+}
+
+function extractListingIdsFromObject(obj: Record<string, unknown>): string[] {
+  const ids: string[] = [];
+  const rawCandidates: unknown[] = [
+    obj.listingId,
+    obj.listing_id,
+    obj.storeListingId,
+    obj.store_listing_id,
+    obj.productId,
+    obj.product_id,
+  ];
+  if (isRecord(obj.listing)) {
+    rawCandidates.push(obj.listing.id);
+  }
+  if (isRecord(obj.product)) {
+    rawCandidates.push(obj.product.id);
+  }
+  for (const candidate of rawCandidates) {
+    const id = normalizeId(candidate);
+    if (id) {
+      ids.push(id.toLowerCase());
+    }
+  }
+  return ids;
+}
+
+function extractOrderNames(raw: Record<string, unknown>): string[] {
+  const names: string[] = [];
+  const candidates: unknown[] = [raw.title, raw.name, raw.description];
+  for (const item of getOrderLineItems(raw)) {
+    candidates.push(
+      item.name,
+      item.title,
+      item.description,
+      item.productName,
+      item.product_name,
+    );
+    if (isRecord(item.product)) {
+      candidates.push(item.product.name, item.product.title);
+    }
+  }
+  for (const candidate of candidates) {
+    if (typeof candidate === 'string' && candidate.trim() !== '') {
+      names.push(candidate.trim().toLowerCase());
+    }
+  }
+  return names;
+}
+
+function matchStoreOrderToCompetition(
+  raw: Record<string, unknown>,
+  activeCompetitions: readonly ActiveCompetitionRule[],
+): ActiveCompetitionRule | null {
+  if (activeCompetitions.length === 0) {
+    return null;
+  }
+
+  const orderListingIds = new Set<string>(extractListingIdsFromObject(raw));
+  for (const item of getOrderLineItems(raw)) {
+    for (const id of extractListingIdsFromObject(item)) {
+      orderListingIds.add(id);
+    }
+  }
+
+  for (const comp of activeCompetitions) {
+    const listingId = comp.dueflow_listing_id?.trim().toLowerCase();
+    if (listingId && orderListingIds.has(listingId)) {
+      return comp;
+    }
+  }
+
+  const orderNames = extractOrderNames(raw);
+  for (const comp of activeCompetitions) {
+    const compName = comp.name.trim().toLowerCase();
+    if (
+      compName.length >= 3 &&
+      orderNames.some((orderName) => orderName.includes(compName))
+    ) {
+      return comp;
+    }
+  }
+
+  return null;
+}
+
 function reconcileNormalizedItems(
   rawItems: readonly unknown[],
   normalizer: (raw: unknown) => NormalizedDueFlowPayment | null,
@@ -478,38 +615,13 @@ function reconcileNormalizedItems(
       continue;
     }
 
-    const candidates = normalized.candidate_emails?.length
-      ? normalized.candidate_emails
-      : normalized.unc_email_input
-        ? [normalized.unc_email_input, normalized.payer_email]
-        : [normalized.payer_email];
+    const candidates = getNormalizedCandidates(normalized);
+    const resolved = resolveMemberEmail(candidates, byUncEmail, byPaymentEmail);
 
-    let matchedEmail: string | null = null;
-    let matchedVia: 'unc_email' | 'payment_emails' | null = null;
-
-    for (const candidate of candidates) {
-      if (byUncEmail.has(candidate)) {
-        matchedEmail = candidate;
-        matchedVia = 'unc_email';
-        break;
-      }
-    }
-
-    if (!matchedEmail) {
-      for (const candidate of candidates) {
-        const linkedPrimary = byPaymentEmail.get(candidate);
-        if (linkedPrimary) {
-          matchedEmail = linkedPrimary;
-          matchedVia = 'payment_emails';
-          break;
-        }
-      }
-    }
-
-    if (matchedEmail && matchedVia) {
+    if (resolved) {
       matched.push({
-        unc_email: matchedEmail,
-        matched_via: matchedVia,
+        unc_email: resolved.uncEmail,
+        matched_via: resolved.matchedVia,
         payment: normalized,
       });
     } else {
@@ -527,6 +639,8 @@ function reconcileNormalizedItems(
     processed: rawItems.length,
     matched,
     unmatched,
+    competitionUpdates: [],
+    competitionMatched: 0,
     skipped,
   };
 }
@@ -698,18 +812,108 @@ export function reconcileDueFlowPayments(
 }
 
 /**
- * Matches normalized paid DueFlow Store orders (`/v1/store/orders`) against members.
+ * Matches normalized paid DueFlow Store orders (`/v1/store/orders`) against:
+ * 1) Active competitions (by listing ID or name), updating `competition_members` from `unpaid` -> `paid`
+ *    without touching regular semester dues (`term_memberships`) or downgrading `paid`/`waived`.
+ * 2) Regular semester dues (`members.unc_email`, then `members.payment_emails`) for non-competition orders.
  */
 export function reconcileDueFlowStoreOrders(
   rawOrders: readonly unknown[],
   members: readonly MemberLookupRow[],
   optionsOrMap?: ReadonlyMap<string, string> | NormalizePaymentOptions,
 ): DueFlowReconcileResult {
-  return reconcileNormalizedItems(
-    rawOrders,
-    (raw) => normalizeDueFlowStoreOrder(raw, optionsOrMap),
-    members,
-  );
+  const options = resolveOptions(optionsOrMap);
+  const activeCompetitions = options.activeCompetitions ?? [];
+
+  if (activeCompetitions.length === 0) {
+    return reconcileNormalizedItems(
+      rawOrders,
+      (raw) => normalizeDueFlowStoreOrder(raw, optionsOrMap),
+      members,
+    );
+  }
+
+  const { byUncEmail, byPaymentEmail } = buildMemberEmailIndexes(members);
+  const rosterStatusByKey = new Map<string, 'unpaid' | 'paid' | 'waived'>();
+  for (const row of options.competitionMembers ?? []) {
+    const email = row.unc_email.trim().toLowerCase();
+    if (email) {
+      rosterStatusByKey.set(`${row.competition_id}::${email}`, row.payment_status);
+    }
+  }
+
+  const matched: MatchedDueFlowPayment[] = [];
+  const unmatched: UnmatchedDueFlowPayment[] = [];
+  const competitionUpdates: CompetitionPaymentUpgrade[] = [];
+  let competitionMatched = 0;
+  let skipped = 0;
+
+  for (const raw of rawOrders) {
+    const matchedComp = isRecord(raw)
+      ? matchStoreOrderToCompetition(raw, activeCompetitions)
+      : null;
+
+    const normalized = normalizeDueFlowStoreOrder(raw, optionsOrMap);
+    if (!normalized) {
+      skipped += 1;
+      continue;
+    }
+
+    const candidates = getNormalizedCandidates(normalized);
+    const resolved = resolveMemberEmail(candidates, byUncEmail, byPaymentEmail);
+
+    if (matchedComp) {
+      // Critical guardrail: competition orders never mark regular semester dues as paid
+      if (!resolved) {
+        skipped += 1;
+        continue;
+      }
+
+      const rosterKey = `${matchedComp.id}::${resolved.uncEmail}`;
+      const currentStatus = rosterStatusByKey.get(rosterKey);
+      if (!currentStatus) {
+        skipped += 1;
+        continue;
+      }
+
+      competitionMatched += 1;
+      if (currentStatus === 'unpaid') {
+        competitionUpdates.push({
+          competition_id: matchedComp.id,
+          unc_email: resolved.uncEmail,
+          payment_status: 'paid',
+          amount_paid: normalized.amount_paid,
+        });
+        rosterStatusByKey.set(rosterKey, 'paid');
+      }
+      continue;
+    }
+
+    if (resolved) {
+      matched.push({
+        unc_email: resolved.uncEmail,
+        matched_via: resolved.matchedVia,
+        payment: normalized,
+      });
+    } else {
+      unmatched.push({
+        dueflow_payment_id: normalized.dueflow_payment_id,
+        payer_email: normalized.payer_email,
+        amount_paid: normalized.amount_paid,
+        plan_type: normalized.plan_type,
+        paid_at: normalized.paid_at,
+      });
+    }
+  }
+
+  return {
+    processed: rawOrders.length,
+    matched,
+    unmatched,
+    competitionUpdates,
+    competitionMatched,
+    skipped,
+  };
 }
 
 /**
@@ -736,6 +940,8 @@ export function reconcileDueFlowAll(
     processed: paymentsResult.processed + ordersResult.processed,
     matched: [...paymentsResult.matched, ...ordersResult.matched],
     unmatched: [...paymentsResult.unmatched, ...ordersResult.unmatched],
+    competitionUpdates: ordersResult.competitionUpdates,
+    competitionMatched: ordersResult.competitionMatched,
     skipped: paymentsResult.skipped + ordersResult.skipped,
   };
 }

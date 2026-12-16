@@ -409,3 +409,114 @@ describe('reconcileDueFlowPayments & reconcileDueFlowAll', () => {
     expect(merged.skipped).toBe(2);
   });
 });
+
+describe('competition store order reconciliation', () => {
+  it('matches competition orders by listingId or name, upgrades unpaid -> paid, and never marks semester dues paid', () => {
+    const activeCompetitions = [
+      {
+        id: 'comp_1',
+        name: 'Carolina Classic',
+        dueflow_listing_id: 'lst_carolina_2027',
+      },
+      {
+        id: 'comp_2',
+        name: 'NAIGC Nationals',
+        dueflow_listing_id: null,
+      },
+    ];
+
+    const competitionMembers = [
+      {
+        competition_id: 'comp_1',
+        unc_email: 'jane.doe@unc.edu',
+        payment_status: 'unpaid' as const,
+      },
+      {
+        competition_id: 'comp_1',
+        unc_email: 'sam.heel@unc.edu',
+        payment_status: 'waived' as const,
+      },
+      {
+        competition_id: 'comp_2',
+        unc_email: 'sam.heel@unc.edu',
+        payment_status: 'unpaid' as const,
+      },
+    ];
+
+    const result = reconcileDueFlowAll(
+      [],
+      [
+        // 1. Matches comp_1 via listingId and @unc.edu custom field; upgrades unpaid -> paid
+        {
+          id: 'ord_comp_1',
+          status: 'completed',
+          amount: '35.00',
+          createdAt: '2027-02-01T12:00:00Z',
+          buyerEmail: 'apple.pay@icloud.com',
+          items: [
+            {
+              listingId: 'lst_carolina_2027',
+              name: 'Meet Travel Fee',
+              customFields: [{ label: 'UNC Email', value: 'Jane.Doe@unc.edu' }],
+            },
+          ],
+        },
+        // 2. Matches comp_1 for waived athlete (sam.heel via parent.heel@gmail.com); must NOT overwrite waived
+        {
+          id: 'ord_comp_waived',
+          status: 'paid',
+          listingId: 'lst_carolina_2027',
+          amount: '35.00',
+          paidAt: '2027-02-02T12:00:00Z',
+          buyerEmail: 'parent.heel@gmail.com',
+        },
+        // 3. Matches comp_2 via line item name fallback
+        {
+          id: 'ord_comp_2',
+          status: 'paid',
+          amount: '120.00',
+          paidAt: '2027-02-03T12:00:00Z',
+          buyerEmail: 'parent.heel@gmail.com',
+          items: [{ name: '2027 NAIGC Nationals Travel Fee' }],
+        },
+        // 4. Unpaid/pending competition order must NEVER downgrade paid/waived
+        {
+          id: 'ord_comp_pending',
+          status: 'pending',
+          listingId: 'lst_carolina_2027',
+          amount: '35.00',
+          createdAt: '2027-02-04T12:00:00Z',
+          buyerEmail: 'jane.doe@unc.edu',
+        },
+      ],
+      MEMBERS,
+      {
+        termStartDate: '2027-01-01',
+        activeCompetitions,
+        competitionMembers,
+      },
+    );
+
+    // Critical guardrail: zero cross-contamination into semester dues (`matched` or `unmatched`)
+    expect(result.matched).toEqual([]);
+    expect(result.unmatched).toEqual([]);
+
+    expect(result.processed).toBe(4);
+    expect(result.competitionMatched).toBe(3);
+    expect(result.skipped).toBe(1);
+    expect(result.competitionUpdates).toEqual([
+      {
+        competition_id: 'comp_1',
+        unc_email: 'jane.doe@unc.edu',
+        payment_status: 'paid',
+        amount_paid: 35,
+      },
+      {
+        competition_id: 'comp_2',
+        unc_email: 'sam.heel@unc.edu',
+        payment_status: 'paid',
+        amount_paid: 120,
+      },
+    ]);
+  });
+});

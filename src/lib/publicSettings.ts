@@ -183,3 +183,55 @@ export async function fetchPublicCheckInConfig(): Promise<PublicCheckInConfig> {
 
   return { duesRequired, activePlans, storeItems };
 }
+
+/**
+ * Calls the narrowly scoped `check_in_status` Postgres RPC with the anon key.
+ * Returns only the matching member's clearance status and active competition
+ * roster entries—never exposes club member lists.
+ */
+export async function checkInStatus(
+  inputEmail: string,
+): Promise<import('../types/database').PublicCheckInStatusResult> {
+  const normalized = inputEmail.trim().toLowerCase();
+  if (!normalized) {
+    throw new Error('Enter your @unc.edu email address.');
+  }
+
+  if (!supabaseUrl || !supabaseAnonKey) {
+    throw new Error('Club check-in service is not configured yet.');
+  }
+
+  const response = await fetch(`${supabaseUrl}/rest/v1/rpc/check_in_status`, {
+    method: 'POST',
+    headers: {
+      ...getHeaders(),
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({ input_email: normalized }),
+  });
+
+  if (!response.ok) {
+    throw new Error(`Unable to check status right now (${response.status}).`);
+  }
+
+  const payload = (await response.json()) as unknown;
+  const row = (
+    Array.isArray(payload) ? payload[0] : payload
+  ) as Partial<import('../types/database').PublicCheckInStatusResult> | undefined;
+
+  return {
+    found: Boolean(row?.found),
+    dse_status: typeof row?.dse_status === 'string' ? row.dse_status : null,
+    dues_status:
+      row?.dues_status === 'paid' ||
+      row?.dues_status === 'unpaid' ||
+      row?.dues_status === 'exempt'
+        ? row.dues_status
+        : null,
+    dues_required: Boolean(row?.dues_required),
+    is_active: Boolean(row?.is_active),
+    competitions: Array.isArray(row?.competitions)
+      ? (row.competitions as import('../types/database').PublicCompetitionStatus[])
+      : [],
+  };
+}

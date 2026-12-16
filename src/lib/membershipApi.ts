@@ -10,6 +10,9 @@ import {
 import { DsePasteSource } from '../parser/dsePasteParser';
 import type {
   AppSettings,
+  Competition,
+  CompetitionMember,
+  CompetitionPaymentStatus,
   CurrentTermMembership,
   DuesPlan,
   DuesStatus,
@@ -24,14 +27,31 @@ import { requireSupabase } from './supabase';
 
 const EMAIL_VALIDATION_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
+export interface ClubMemberOption {
+  unc_email: string;
+  name: string;
+}
+
 export interface DashboardData {
   settings: AppSettings;
   members: CurrentTermMembership[];
+  clubMembers: ClubMemberOption[];
   lastImport: ImportLog | null;
   unmatchedPayments: UnmatchedPayment[];
   terms: Term[];
   duesPlans: DuesPlan[];
   storeItems: StoreItem[];
+  competitions: Competition[];
+  competitionMembers: CompetitionMember[];
+}
+
+export interface CompetitionInput {
+  term_id: string;
+  name: string;
+  event_date: string;
+  dueflow_url: string | null;
+  dueflow_listing_id: string | null;
+  is_active: boolean;
 }
 
 export interface StoreItemInput {
@@ -70,6 +90,7 @@ export interface DueFlowSyncSummary {
   processed: number;
   matched: number;
   unmatched: number;
+  competitionMatched?: number;
   skipped: number;
 }
 
@@ -123,11 +144,14 @@ export async function fetchDashboardData(): Promise<DashboardData> {
   const [
     settingsRes,
     membersRes,
+    clubMembersRes,
     importLogRes,
     unmatchedRes,
     termsRes,
     plansRes,
     storeRes,
+    competitionsRes,
+    competitionMembersRes,
   ] = await Promise.all([
     supabase
       .from('settings')
@@ -139,6 +163,10 @@ export async function fetchDashboardData(): Promise<DashboardData> {
       .select(
         'id, unc_email, name, payment_emails, member_created_at, term_id, dse_status, dues_status, plan_type, amount_paid, last_dse_sync, dues_required, is_active',
       )
+      .order('name', { ascending: true }),
+    supabase
+      .from('members')
+      .select('unc_email, name')
       .order('name', { ascending: true }),
     supabase
       .from('import_logs')
@@ -174,6 +202,19 @@ export async function fetchDashboardData(): Promise<DashboardData> {
       )
       .order('sort_order', { ascending: true })
       .order('created_at', { ascending: true }),
+    supabase
+      .from('competitions')
+      .select(
+        'id, term_id, name, location, event_date, registration_deadline, dueflow_url, dueflow_listing_id, is_active',
+      )
+      .order('event_date', { ascending: true })
+      .order('name', { ascending: true }),
+    supabase
+      .from('competition_members')
+      .select(
+        'id, competition_id, unc_email, payment_status, amount_paid, events, notes',
+      )
+      .order('unc_email', { ascending: true }),
   ]);
 
   if (settingsRes.error) {
@@ -181,6 +222,11 @@ export async function fetchDashboardData(): Promise<DashboardData> {
   }
   if (membersRes.error) {
     throw new Error(`Failed to load members: ${membersRes.error.message}`);
+  }
+  if (clubMembersRes.error) {
+    throw new Error(
+      `Failed to load club members: ${clubMembersRes.error.message}`,
+    );
   }
   if (importLogRes.error) {
     throw new Error(`Failed to load import logs: ${importLogRes.error.message}`);
@@ -199,10 +245,33 @@ export async function fetchDashboardData(): Promise<DashboardData> {
   if (storeRes.error) {
     throw new Error(`Failed to load store items: ${storeRes.error.message}`);
   }
+  if (competitionsRes.error) {
+    throw new Error(
+      `Failed to load competitions: ${competitionsRes.error.message}`,
+    );
+  }
+  if (competitionMembersRes.error) {
+    throw new Error(
+      `Failed to load competition roster: ${competitionMembersRes.error.message}`,
+    );
+  }
+
+  const clubMembers = (clubMembersRes.data ?? []) as ClubMemberOption[];
+  const nameByEmail = new Map(
+    clubMembers.map((m) => [m.unc_email.trim().toLowerCase(), m.name]),
+  );
+
+  const competitionMembers = (
+    (competitionMembersRes.data ?? []) as CompetitionMember[]
+  ).map((row) => ({
+    ...row,
+    member_name: nameByEmail.get(row.unc_email.trim().toLowerCase()) ?? '',
+  }));
 
   return {
     settings: settingsRes.data as AppSettings,
     members: (membersRes.data ?? []) as CurrentTermMembership[],
+    clubMembers,
     lastImport: (importLogRes.data as ImportLog | null) ?? null,
     unmatchedPayments: (unmatchedRes.data ?? []) as UnmatchedPayment[],
     terms: (termsRes.data ?? []) as Term[],
@@ -212,6 +281,8 @@ export async function fetchDashboardData(): Promise<DashboardData> {
     storeItems: ((storeRes.data ?? []) as Record<string, unknown>[]).map(
       normalizeStoreItemRow,
     ),
+    competitions: (competitionsRes.data ?? []) as Competition[],
+    competitionMembers,
   };
 }
 
@@ -708,5 +779,133 @@ export async function deleteStoreItem(itemId: string): Promise<void> {
 
   if (error) {
     throw new Error(`Failed to delete merch item: ${error.message}`);
+  }
+}
+
+export async function createCompetition(input: CompetitionInput): Promise<void> {
+  const supabase = requireSupabase();
+  const name = input.name.trim();
+  const eventDate = input.event_date.trim();
+  if (!name || !eventDate) {
+    throw new Error('Meet name and event date are required.');
+  }
+
+  const { error } = await supabase.from('competitions').insert({
+    term_id: input.term_id,
+    name,
+    event_date: eventDate,
+    dueflow_url: input.dueflow_url?.trim() || null,
+    dueflow_listing_id: input.dueflow_listing_id?.trim() || null,
+    is_active: input.is_active,
+  });
+
+  if (error) {
+    throw new Error(`Failed to create competition: ${error.message}`);
+  }
+}
+
+export async function updateCompetition(
+  competitionId: string,
+  input: Partial<CompetitionInput>,
+): Promise<void> {
+  const supabase = requireSupabase();
+  const payload: Record<string, unknown> = { ...input };
+
+  if (typeof input.name === 'string') {
+    const trimmedName = input.name.trim();
+    if (!trimmedName) {
+      throw new Error('Meet name is required.');
+    }
+    payload.name = trimmedName;
+  }
+  if (typeof input.event_date === 'string') {
+    const trimmedDate = input.event_date.trim();
+    if (!trimmedDate) {
+      throw new Error('Event date is required.');
+    }
+    payload.event_date = trimmedDate;
+  }
+  if (input.dueflow_url !== undefined) {
+    payload.dueflow_url = input.dueflow_url?.trim() || null;
+  }
+  if (input.dueflow_listing_id !== undefined) {
+    payload.dueflow_listing_id = input.dueflow_listing_id?.trim() || null;
+  }
+
+  const { error } = await supabase
+    .from('competitions')
+    .update(payload)
+    .eq('id', competitionId);
+
+  if (error) {
+    throw new Error(`Failed to update competition: ${error.message}`);
+  }
+}
+
+export async function deleteCompetition(competitionId: string): Promise<void> {
+  const supabase = requireSupabase();
+  const { error } = await supabase
+    .from('competitions')
+    .delete()
+    .eq('id', competitionId);
+
+  if (error) {
+    throw new Error(`Failed to delete competition: ${error.message}`);
+  }
+}
+
+export async function addCompetitionMember(
+  competitionId: string,
+  uncEmail: string,
+): Promise<void> {
+  const supabase = requireSupabase();
+  const normalizedEmail = uncEmail.trim().toLowerCase();
+  if (!normalizedEmail) {
+    throw new Error('Select a member to add.');
+  }
+
+  const { error } = await supabase.from('competition_members').insert({
+    competition_id: competitionId,
+    unc_email: normalizedEmail,
+    payment_status: 'unpaid',
+  });
+
+  if (error) {
+    throw new Error(`Failed to add athlete to meet: ${error.message}`);
+  }
+}
+
+export async function updateCompetitionMember(
+  rosterId: string,
+  input: {
+    payment_status?: CompetitionPaymentStatus;
+    notes?: string | null;
+  },
+): Promise<void> {
+  const supabase = requireSupabase();
+  const payload: Record<string, unknown> = { ...input };
+  if (input.notes !== undefined) {
+    payload.notes = input.notes?.trim() || null;
+  }
+
+  const { error } = await supabase
+    .from('competition_members')
+    .update(payload)
+    .eq('id', rosterId);
+
+  if (error) {
+    throw new Error(`Failed to update athlete status: ${error.message}`);
+  }
+}
+
+export async function removeCompetitionMember(rosterId: string): Promise<void> {
+  const supabase = requireSupabase();
+  const { error } = await supabase
+    .from('competition_members')
+    .delete()
+    .eq('id', rosterId);
+
+  if (error) {
+    throw new Error(`Failed to remove athlete from meet: ${error.message}`);
   }
 }

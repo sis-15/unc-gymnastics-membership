@@ -2,6 +2,8 @@ import { createClient } from 'npm:@supabase/supabase-js@2';
 import {
   buildDueFlowMemberEmailMap,
   reconcileDueFlowAll,
+  type ActiveCompetitionRule,
+  type CompetitionRosterLookupRow,
   type DueFlowPlanType,
   type MemberLookupRow,
 } from './dueflow.ts';
@@ -148,6 +150,8 @@ Deno.serve(async (req: Request): Promise<Response> => {
       settingsRes,
       termsRes,
       membersRes,
+      competitionsRes,
+      competitionMembersRes,
       rawDueFlowPayments,
       rawDueFlowStoreOrders,
       rawDueFlowMembers,
@@ -159,6 +163,13 @@ Deno.serve(async (req: Request): Promise<Response> => {
         .single(),
       adminClient.from('terms').select('id, start_date'),
       adminClient.from('members').select('unc_email, payment_emails'),
+      adminClient
+        .from('competitions')
+        .select('id, term_id, name, dueflow_listing_id')
+        .eq('is_active', true),
+      adminClient
+        .from('competition_members')
+        .select('competition_id, unc_email, payment_status'),
       fetchPaginatedDueFlowEndpoint(DUEFLOW_PAYMENTS_URL, dueflowToken),
       fetchPaginatedDueFlowEndpoint(DUEFLOW_STORE_ORDERS_URL, dueflowToken),
       fetchPaginatedDueFlowEndpoint(DUEFLOW_MEMBERS_URL, dueflowToken),
@@ -174,6 +185,16 @@ Deno.serve(async (req: Request): Promise<Response> => {
     }
     if (membersRes.error) {
       throw new Error(`Failed to load members: ${membersRes.error.message}`);
+    }
+    if (competitionsRes.error) {
+      throw new Error(
+        `Failed to load competitions: ${competitionsRes.error.message}`,
+      );
+    }
+    if (competitionMembersRes.error) {
+      throw new Error(
+        `Failed to load competition members: ${competitionMembersRes.error.message}`,
+      );
     }
 
     const activeTermId: string = settingsRes.data.active_term_id;
@@ -192,6 +213,24 @@ Deno.serve(async (req: Request): Promise<Response> => {
     const pairedAnnualTermId = getPairedAnnualTermId(activeTermId);
     const members = (membersRes.data ?? []) as MemberLookupRow[];
     const memberEmailsById = buildDueFlowMemberEmailMap(rawDueFlowMembers);
+    const activeCompetitions = (
+      (competitionsRes.data ?? []) as Array<{
+        id: string;
+        term_id: string;
+        name: string;
+        dueflow_listing_id: string | null;
+      }>
+    )
+      .filter((comp) => comp.term_id === activeTermId)
+      .map(
+        (comp): ActiveCompetitionRule => ({
+          id: comp.id,
+          name: comp.name,
+          dueflow_listing_id: comp.dueflow_listing_id,
+        }),
+      );
+    const competitionMembers = (competitionMembersRes.data ??
+      []) as CompetitionRosterLookupRow[];
 
     const reconciled = reconcileDueFlowAll(
       rawDueFlowPayments,
@@ -200,6 +239,8 @@ Deno.serve(async (req: Request): Promise<Response> => {
       {
         memberEmailsById,
         termStartDate: activeTermStartDate,
+        activeCompetitions,
+        competitionMembers,
       },
     );
 
@@ -278,10 +319,30 @@ Deno.serve(async (req: Request): Promise<Response> => {
       }
     }
 
+    // Upgrade unpaid rostered competition members -> paid (never downgrade paid/waived)
+    for (const upgrade of reconciled.competitionUpdates) {
+      const { error: compUpdateError } = await adminClient
+        .from('competition_members')
+        .update({
+          payment_status: 'paid',
+          amount_paid: upgrade.amount_paid,
+        })
+        .eq('competition_id', upgrade.competition_id)
+        .eq('unc_email', upgrade.unc_email)
+        .eq('payment_status', 'unpaid');
+
+      if (compUpdateError) {
+        throw new Error(
+          `Failed to update competition payment status: ${compUpdateError.message}`,
+        );
+      }
+    }
+
     return jsonResponse({
       processed: reconciled.processed,
-      matched: reconciled.matched.length,
+      matched: reconciled.matched.length + reconciled.competitionMatched,
       unmatched: reconciled.unmatched.length,
+      competitionMatched: reconciled.competitionMatched,
       skipped: reconciled.skipped,
     });
   } catch (err) {
