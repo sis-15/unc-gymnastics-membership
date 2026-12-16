@@ -2,8 +2,13 @@ import { describe, expect, it } from 'vitest';
 import type { CurrentTermMembership } from '../types/database';
 import {
   computeDashboardSummary,
+  countRosterPresets,
   filterMembers,
+  filterMembersByPreset,
+  formatMemberEmailsForBcc,
   getExceptionBadges,
+  getNextSortConfig,
+  sortMembers,
 } from './dashboardMetrics';
 
 function makeMember(
@@ -96,5 +101,195 @@ describe('dashboardMetrics', () => {
     expect(filterMembers(members, 'parent@gmail')).toHaveLength(1);
     expect(filterMembers(members, 'sam')).toHaveLength(1);
     expect(filterMembers(members, '')).toHaveLength(2);
+  });
+
+  it('computes preset filter counts and filters cleared, needs_dues, needs_dse, and incomplete rows cleanly', () => {
+    const members: CurrentTermMembership[] = [
+      makeMember({
+        id: '1',
+        name: 'Cleared Paid',
+        unc_email: 'cleared.paid@unc.edu',
+        dse_status: 'Approved-Active',
+        dues_status: 'paid',
+      }),
+      makeMember({
+        id: '2',
+        name: 'Cleared Exempt',
+        unc_email: 'cleared.exempt@unc.edu',
+        dse_status: 'Approved-Active',
+        dues_status: 'exempt',
+      }),
+      makeMember({
+        id: '3',
+        name: 'Needs Dues',
+        unc_email: 'needs.dues@unc.edu',
+        dse_status: 'Approved-Active',
+        dues_status: 'unpaid',
+      }),
+      makeMember({
+        id: '4',
+        name: 'Needs DSE Paid',
+        unc_email: 'needs.dse.paid@unc.edu',
+        dse_status: 'Pending',
+        dues_status: 'paid',
+      }),
+      makeMember({
+        id: '5',
+        name: 'Needs DSE Exempt',
+        unc_email: 'needs.dse.exempt@unc.edu',
+        dse_status: 'not_present',
+        dues_status: 'exempt',
+      }),
+      makeMember({
+        id: '6',
+        name: 'Incomplete Both',
+        unc_email: 'incomplete@unc.edu',
+        dse_status: 'Disapproved',
+        dues_status: 'unpaid',
+      }),
+    ];
+
+    expect(countRosterPresets(members)).toEqual({
+      all: 6,
+      cleared: 2,
+      needs_dues: 1,
+      needs_dse: 2,
+      incomplete: 1,
+    });
+
+    expect(filterMembersByPreset(members, 'all').map((m) => m.id)).toEqual([
+      '1',
+      '2',
+      '3',
+      '4',
+      '5',
+      '6',
+    ]);
+    expect(filterMembersByPreset(members, 'cleared').map((m) => m.id)).toEqual([
+      '1',
+      '2',
+    ]);
+    expect(
+      filterMembersByPreset(members, 'needs_dues').map((m) => m.id),
+    ).toEqual(['3']);
+    expect(
+      filterMembersByPreset(members, 'needs_dse').map((m) => m.id),
+    ).toEqual(['4', '5']);
+    expect(
+      filterMembersByPreset(members, 'incomplete').map((m) => m.id),
+    ).toEqual(['6']);
+
+    // Composes with text search
+    const searched = filterMembers(members, 'exempt');
+    expect(countRosterPresets(searched)).toEqual({
+      all: 2,
+      cleared: 1,
+      needs_dues: 0,
+      needs_dse: 1,
+      incomplete: 0,
+    });
+    expect(filterMembersByPreset(searched, 'needs_dse').map((m) => m.id)).toEqual([
+      '5',
+    ]);
+  });
+
+  it('sorts members by name, DSE status, and dues status with stable name tie-breaking', () => {
+    const members: CurrentTermMembership[] = [
+      makeMember({
+        id: 'z',
+        name: 'Zoe Tarheel',
+        unc_email: 'zoe@unc.edu',
+        dse_status: 'Pending',
+        dues_status: 'unpaid',
+      }),
+      makeMember({
+        id: 'a',
+        name: 'Alex Heel',
+        unc_email: 'alex@unc.edu',
+        dse_status: 'not_present',
+        dues_status: 'exempt',
+      }),
+      makeMember({
+        id: 'b',
+        name: 'bella Ram',
+        unc_email: 'bella@unc.edu',
+        dse_status: 'Approved-Active',
+        dues_status: 'paid',
+      }),
+      makeMember({
+        id: 'c',
+        name: 'Cara Blue',
+        unc_email: 'cara@unc.edu',
+        dse_status: 'Pending',
+        dues_status: 'paid',
+      }),
+    ];
+
+    expect(
+      sortMembers(members, { field: 'name', direction: 'asc' }).map(
+        (m) => m.id,
+      ),
+    ).toEqual(['a', 'b', 'c', 'z']);
+
+    expect(
+      sortMembers(members, { field: 'name', direction: 'desc' }).map(
+        (m) => m.id,
+      ),
+    ).toEqual(['z', 'c', 'b', 'a']);
+
+    // DSE status asc: Approved-Active -> Pending (tie-broken Cara then Zoe) -> not_present
+    expect(
+      sortMembers(members, { field: 'dse_status', direction: 'asc' }).map(
+        (m) => m.id,
+      ),
+    ).toEqual(['b', 'c', 'z', 'a']);
+
+    expect(
+      sortMembers(members, { field: 'dse_status', direction: 'desc' }).map(
+        (m) => m.id,
+      ),
+    ).toEqual(['a', 'c', 'z', 'b']);
+
+    // Dues status asc: paid (bella, Cara) -> exempt (Alex) -> unpaid (Zoe)
+    expect(
+      sortMembers(members, { field: 'dues_status', direction: 'asc' }).map(
+        (m) => m.id,
+      ),
+    ).toEqual(['b', 'c', 'a', 'z']);
+
+    expect(
+      sortMembers(members, { field: 'dues_status', direction: 'desc' }).map(
+        (m) => m.id,
+      ),
+    ).toEqual(['z', 'a', 'b', 'c']);
+
+    expect(
+      getNextSortConfig({ field: 'name', direction: 'asc' }, 'name'),
+    ).toEqual({ field: 'name', direction: 'desc' });
+    expect(
+      getNextSortConfig({ field: 'name', direction: 'desc' }, 'dse_status'),
+    ).toEqual({ field: 'dse_status', direction: 'asc' });
+  });
+
+  it('deduplicates and formats visible @unc.edu emails for Gmail BCC', () => {
+    const formatted = formatMemberEmailsForBcc([
+      makeMember({ unc_email: 'Jane.Doe@UNC.EDU' }),
+      makeMember({ unc_email: 'jane.doe@email.unc.edu' }),
+      makeMember({ unc_email: 'sam.heel@ad.unc.edu' }),
+      makeMember({ unc_email: '   ' }),
+      makeMember({ unc_email: 'chris@unc.edu' }),
+    ]);
+
+    expect(formatted).toEqual({
+      emails: ['jane.doe@unc.edu', 'sam.heel@unc.edu', 'chris@unc.edu'],
+      text: 'jane.doe@unc.edu, sam.heel@unc.edu, chris@unc.edu',
+      count: 3,
+    });
+
+    expect(formatMemberEmailsForBcc([])).toEqual({
+      emails: [],
+      text: '',
+      count: 0,
+    });
   });
 });

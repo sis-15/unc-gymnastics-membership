@@ -1,11 +1,19 @@
-import { useState, type FormEvent } from 'react';
-import { getExceptionBadges } from '../lib/dashboardMetrics';
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import {
+  formatMemberEmailsForBcc,
+  getExceptionBadges,
+  type RosterSortConfig,
+  type RosterSortField,
+} from '../lib/dashboardMetrics';
 import type { CurrentTermMembership, DuesStatus } from '../types/database';
 
 interface MembersTableProps {
   members: CurrentTermMembership[];
   mode: 'exceptions' | 'all';
   emptyMessage: string;
+  filterToolbar?: ReactNode;
+  sortConfig: RosterSortConfig;
+  onSortChange: (field: RosterSortField) => void;
   onUpdateDuesStatus: (uncEmail: string, duesStatus: DuesStatus) => Promise<void>;
   onAddPaymentEmail: (
     uncEmail: string,
@@ -21,10 +29,66 @@ interface MembersTableProps {
 
 const DUES_OPTIONS: readonly DuesStatus[] = ['unpaid', 'paid', 'exempt'];
 
+async function copyTextWithFallback(text: string): Promise<boolean> {
+  if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+    try {
+      await navigator.clipboard.writeText(text);
+      return true;
+    } catch {
+      // Fall through to execCommand fallback
+    }
+  }
+
+  if (typeof document === 'undefined') {
+    return false;
+  }
+
+  const textarea = document.createElement('textarea');
+  textarea.value = text;
+  textarea.setAttribute('readonly', '');
+  textarea.style.position = 'fixed';
+  textarea.style.top = '-9999px';
+  textarea.style.left = '-9999px';
+  document.body.appendChild(textarea);
+
+  try {
+    textarea.focus();
+    textarea.select();
+    return document.execCommand('copy');
+  } catch {
+    return false;
+  } finally {
+    document.body.removeChild(textarea);
+  }
+}
+
+function getAriaSort(
+  sortConfig: RosterSortConfig,
+  field: RosterSortField,
+): 'ascending' | 'descending' | 'none' {
+  if (sortConfig.field !== field) {
+    return 'none';
+  }
+  return sortConfig.direction === 'asc' ? 'ascending' : 'descending';
+}
+
+function getSortSymbol(
+  sortConfig: RosterSortConfig,
+  field: RosterSortField,
+): string {
+  if (sortConfig.field !== field) {
+    return '↕';
+  }
+  return sortConfig.direction === 'asc' ? '↑' : '↓';
+}
+
 export function MembersTable({
   members,
   mode,
   emptyMessage,
+  filterToolbar,
+  sortConfig,
+  onSortChange,
   onUpdateDuesStatus,
   onAddPaymentEmail,
   onRemovePaymentEmail,
@@ -38,6 +102,48 @@ export function MembersTable({
     email: string;
     message: string;
   } | null>(null);
+  const [copiedState, setCopiedState] = useState<{
+    count: number;
+    text: string;
+  } | null>(null);
+  const [fallbackCopyText, setFallbackCopyText] = useState<string | null>(null);
+  const copyTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current !== null) {
+        window.clearTimeout(copyTimerRef.current);
+      }
+    };
+  }, []);
+
+  const emailList = formatMemberEmailsForBcc(members);
+  const showCopiedConfirmation =
+    copiedState !== null && copiedState.text === emailList.text;
+
+  async function handleCopyEmails() {
+    if (emailList.count === 0) {
+      return;
+    }
+
+    const copied = await copyTextWithFallback(emailList.text);
+    if (!copied) {
+      setCopiedState(null);
+      setFallbackCopyText(emailList.text);
+      return;
+    }
+
+    setFallbackCopyText(null);
+    setCopiedState({ count: emailList.count, text: emailList.text });
+
+    if (copyTimerRef.current !== null) {
+      window.clearTimeout(copyTimerRef.current);
+    }
+    copyTimerRef.current = window.setTimeout(() => {
+      setCopiedState(null);
+      copyTimerRef.current = null;
+    }, 2500);
+  }
 
   async function handleDuesChange(uncEmail: string, nextStatus: DuesStatus) {
     setBusyEmail(uncEmail);
@@ -106,22 +212,114 @@ export function MembersTable({
     }
   }
 
+  const controlsBar = (
+    <div className="roster-controls-bar">
+      {filterToolbar ?? <div />}
+      <div className="copy-emails-wrap">
+        <span className="copy-bcc-hint" title="Comma-separated for Gmail BCC">
+          Gmail BCC
+        </span>
+        <button
+          type="button"
+          className="btn btn-secondary btn-small tabular-cell"
+          disabled={emailList.count === 0}
+          title="Copy deduplicated @unc.edu emails formatted for Gmail BCC"
+          onClick={handleCopyEmails}
+        >
+          {showCopiedConfirmation
+            ? `Copied ${copiedState.count} emails`
+            : `Copy Emails (${emailList.count})`}
+        </button>
+      </div>
+    </div>
+  );
+
+  const fallbackRow = fallbackCopyText !== null && (
+    <div className="copy-fallback-row">
+      <span className="muted">
+        Clipboard unavailable — copy Gmail BCC list:
+      </span>
+      <input
+        type="text"
+        className="table-input"
+        aria-label="Gmail BCC email list"
+        value={fallbackCopyText}
+        readOnly
+        onFocus={(event) => event.currentTarget.select()}
+      />
+      <button
+        type="button"
+        className="btn-ghost"
+        onClick={() => setFallbackCopyText(null)}
+      >
+        Dismiss
+      </button>
+    </div>
+  );
+
   if (members.length === 0) {
-    return <p className="empty-state">{emptyMessage}</p>;
+    return (
+      <>
+        {controlsBar}
+        <p className="empty-state">{emptyMessage}</p>
+      </>
+    );
   }
 
   return (
-    <div className="table-scroll">
-      <table className="members-table">
-        <thead>
-          <tr>
-            <th>Member</th>
-            <th>Status / Issues</th>
-            <th>DSE Status</th>
-            <th>Dues Status</th>
-            <th>Linked Payment Emails</th>
-          </tr>
-        </thead>
+    <>
+      {controlsBar}
+      {fallbackRow}
+      <div className="table-scroll">
+        <table className="members-table">
+          <thead>
+            <tr>
+              <th aria-sort={getAriaSort(sortConfig, 'name')}>
+                <button
+                  type="button"
+                  className={`sort-header-btn ${
+                    sortConfig.field === 'name' ? 'is-sorted' : ''
+                  }`}
+                  onClick={() => onSortChange('name')}
+                >
+                  <span>Member</span>
+                  <span className="sort-indicator" aria-hidden="true">
+                    {getSortSymbol(sortConfig, 'name')}
+                  </span>
+                </button>
+              </th>
+              <th>Status / Issues</th>
+              <th aria-sort={getAriaSort(sortConfig, 'dse_status')}>
+                <button
+                  type="button"
+                  className={`sort-header-btn ${
+                    sortConfig.field === 'dse_status' ? 'is-sorted' : ''
+                  }`}
+                  onClick={() => onSortChange('dse_status')}
+                >
+                  <span>DSE Status</span>
+                  <span className="sort-indicator" aria-hidden="true">
+                    {getSortSymbol(sortConfig, 'dse_status')}
+                  </span>
+                </button>
+              </th>
+              <th aria-sort={getAriaSort(sortConfig, 'dues_status')}>
+                <button
+                  type="button"
+                  className={`sort-header-btn ${
+                    sortConfig.field === 'dues_status' ? 'is-sorted' : ''
+                  }`}
+                  onClick={() => onSortChange('dues_status')}
+                >
+                  <span>Dues Status</span>
+                  <span className="sort-indicator" aria-hidden="true">
+                    {getSortSymbol(sortConfig, 'dues_status')}
+                  </span>
+                </button>
+              </th>
+              <th>Linked Payment Emails</th>
+            </tr>
+          </thead>
         <tbody>
           {members.map((member) => {
             const badges = getExceptionBadges(member);
@@ -266,8 +464,9 @@ export function MembersTable({
               </tr>
             );
           })}
-        </tbody>
-      </table>
-    </div>
+          </tbody>
+        </table>
+      </div>
+    </>
   );
 }

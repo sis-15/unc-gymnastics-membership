@@ -167,22 +167,27 @@ code {
   background: var(--dot-muted);
 }
 
+.status-dot.status-active,
 .status-active .status-dot {
   background: var(--dot-active);
 }
 
+.status-dot.status-info,
 .status-info .status-dot {
   background: var(--dot-info);
 }
 
+.status-dot.status-dse_incomplete,
 .status-dse_incomplete .status-dot {
   background: var(--dot-warn);
 }
 
+.status-dot.status-dues_unpaid,
 .status-dues_unpaid .status-dot {
   background: var(--dot-danger);
 }
 
+.status-dot.status-not_present,
 .status-not_present .status-dot {
   background: var(--dot-purple);
 }
@@ -734,6 +739,94 @@ code {
   font-size: 13.5px;
   color: var(--text);
   background: var(--surface);
+}
+
+.roster-controls-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.roster-preset-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.filter-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  font-size: 12.5px;
+}
+
+.copy-emails-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+}
+
+.copy-bcc-hint {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.copy-fallback-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 10px;
+  padding: 8px 10px;
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+
+.copy-fallback-row .table-input {
+  flex: 1 1 240px;
+  font-family: var(--mono);
+  font-size: 12px;
+}
+
+.sort-header-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border: none;
+  background: none;
+  padding: 0;
+  font: inherit;
+  text-transform: inherit;
+  letter-spacing: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+
+.sort-header-btn:hover,
+.sort-header-btn.is-sorted {
+  color: var(--navy);
+}
+
+.sort-header-btn:focus-visible {
+  outline: 2px solid var(--carolina);
+  outline-offset: 2px;
+  border-radius: 3px;
+}
+
+.sort-indicator {
+  font-size: 11px;
+  opacity: 0.65;
+}
+
+.sort-header-btn.is-sorted .sort-indicator {
+  color: var(--carolina-dark);
+  opacity: 1;
 }
 
 /* Table */

@@ -1,7 +1,14 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   computeDashboardSummary,
+  countRosterPresets,
   filterMembers,
+  filterMembersByPreset,
+  getNextSortConfig,
+  sortMembers,
+  type RosterFilterPreset,
+  type RosterSortConfig,
+  type RosterSortField,
 } from '../lib/dashboardMetrics';
 import {
   addCompetitionMember,
@@ -58,6 +65,18 @@ interface OfficerDashboardProps {
 
 type RosterTab = 'exceptions' | 'all' | 'terms' | 'merch' | 'competitions';
 
+const ROSTER_PRESET_OPTIONS: ReadonlyArray<{
+  id: RosterFilterPreset;
+  label: string;
+  dotClass?: string;
+}> = [
+  { id: 'all', label: 'All' },
+  { id: 'cleared', label: 'Cleared', dotClass: 'status-active' },
+  { id: 'needs_dues', label: 'Needs Dues', dotClass: 'status-info' },
+  { id: 'needs_dse', label: 'Needs DSE', dotClass: 'status-dse_incomplete' },
+  { id: 'incomplete', label: 'Incomplete', dotClass: 'status-dues_unpaid' },
+];
+
 function formatTimestamp(iso: string | null): string {
   if (!iso) {
     return 'Never';
@@ -88,6 +107,11 @@ export function OfficerDashboard({
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<RosterTab>('exceptions');
   const [searchQuery, setSearchQuery] = useState('');
+  const [activePreset, setActivePreset] = useState<RosterFilterPreset>('all');
+  const [sortConfig, setSortConfig] = useState<RosterSortConfig>({
+    field: 'name',
+    direction: 'asc',
+  });
 
   const loadData = useCallback(async () => {
     setErrorMessage(null);
@@ -139,14 +163,36 @@ export function OfficerDashboard({
   );
 
   const exceptionMembers = useMemo(
-    () => (data?.members ?? []).filter((member) => !member.is_active),
-    [data?.members],
+    () =>
+      sortMembers(
+        (data?.members ?? []).filter((member) => !member.is_active),
+        sortConfig,
+      ),
+    [data?.members, sortConfig],
   );
 
-  const filteredAllMembers = useMemo(
+  const searchFilteredMembers = useMemo(
     () => filterMembers(data?.members ?? [], searchQuery),
     [data?.members, searchQuery],
   );
+
+  const presetCounts = useMemo(
+    () => countRosterPresets(searchFilteredMembers),
+    [searchFilteredMembers],
+  );
+
+  const filteredAllMembers = useMemo(
+    () =>
+      sortMembers(
+        filterMembersByPreset(searchFilteredMembers, activePreset),
+        sortConfig,
+      ),
+    [searchFilteredMembers, activePreset, sortConfig],
+  );
+
+  function handleSortChange(field: RosterSortField) {
+    setSortConfig((current) => getNextSortConfig(current, field));
+  }
 
   async function handleToggleDuesRequired() {
     if (!data) {
@@ -561,6 +607,8 @@ export function OfficerDashboard({
                   ? 'No member compliance/dues exceptions in the current term.'
                   : 'No exceptions! Every member in the current term meets active eligibility.'
               }
+              sortConfig={sortConfig}
+              onSortChange={handleSortChange}
               onUpdateDuesStatus={handleUpdateDuesStatus}
               onAddPaymentEmail={handleAddPaymentEmail}
               onRemovePaymentEmail={handleRemovePaymentEmail}
@@ -571,10 +619,41 @@ export function OfficerDashboard({
             members={filteredAllMembers}
             mode="all"
             emptyMessage={
-              searchQuery.trim()
-                ? 'No members match your search.'
-                : 'No members in this term yet. Paste a DSE roster above to begin.'
+              (data?.members.length ?? 0) === 0
+                ? 'No members in this term yet. Paste a DSE roster above to begin.'
+                : 'No members match the current search and status filter.'
             }
+            filterToolbar={
+              <div
+                className="tabs roster-preset-chips"
+                role="group"
+                aria-label="Filter members by status"
+              >
+                {ROSTER_PRESET_OPTIONS.map((preset) => (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    aria-pressed={activePreset === preset.id}
+                    className={`tab-btn filter-chip ${
+                      activePreset === preset.id ? 'is-active' : ''
+                    }`}
+                    onClick={() => setActivePreset(preset.id)}
+                  >
+                    {preset.dotClass && (
+                      <span
+                        className={`status-dot ${preset.dotClass}`}
+                        aria-hidden="true"
+                      />
+                    )}
+                    <span>
+                      {preset.label} ({presetCounts[preset.id]})
+                    </span>
+                  </button>
+                ))}
+              </div>
+            }
+            sortConfig={sortConfig}
+            onSortChange={handleSortChange}
             onUpdateDuesStatus={handleUpdateDuesStatus}
             onAddPaymentEmail={handleAddPaymentEmail}
             onRemovePaymentEmail={handleRemovePaymentEmail}
