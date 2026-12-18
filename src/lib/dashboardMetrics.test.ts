@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { resolveChatChannels } from '../config/clubLinks';
 import type { CurrentTermMembership } from '../types/database';
 import {
   computeDashboardSummary,
@@ -163,7 +164,6 @@ describe('dashboardMetrics', () => {
       incomplete: 1,
     });
 
-    // When a cleared member already has both GroupMe and TeamReach invites, Needs Invite drops
     const withInvites = members.map((m) =>
       m.id === '1'
         ? { ...m, groupme_invited: true, teamreach_invited: true }
@@ -171,9 +171,36 @@ describe('dashboardMetrics', () => {
           ? { ...m, groupme_invited: true, teamreach_invited: false }
           : m,
     );
-    expect(countRosterPresets(withInvites).needs_invite).toBe(1);
+
+    const bothChannels = resolveChatChannels({
+      VITE_CHAT_CHANNELS: 'groupme,teamreach',
+    });
+    const groupMeOnly = resolveChatChannels({ VITE_CHAT_CHANNELS: 'groupme' });
+    const teamReachOnly = resolveChatChannels({
+      VITE_CHAT_CHANNELS: 'teamreach',
+    });
+
+    expect(countRosterPresets(withInvites, bothChannels).needs_invite).toBe(1);
     expect(
-      filterMembersByPreset(withInvites, 'needs_invite').map((m) => m.id),
+      filterMembersByPreset(withInvites, 'needs_invite', bothChannels).map(
+        (m) => m.id,
+      ),
+    ).toEqual(['2']);
+
+    // Under GroupMe-only, id '2' (groupme_invited: true) is no longer waiting for an invite
+    expect(countRosterPresets(withInvites, groupMeOnly).needs_invite).toBe(0);
+    expect(
+      filterMembersByPreset(withInvites, 'needs_invite', groupMeOnly),
+    ).toEqual([]);
+
+    // Under TeamReach-only, id '2' (teamreach_invited: false) still needs an invite
+    expect(countRosterPresets(withInvites, teamReachOnly).needs_invite).toBe(
+      1,
+    );
+    expect(
+      filterMembersByPreset(withInvites, 'needs_invite', teamReachOnly).map(
+        (m) => m.id,
+      ),
     ).toEqual(['2']);
 
     expect(filterMembersByPreset(members, 'all').map((m) => m.id)).toEqual([

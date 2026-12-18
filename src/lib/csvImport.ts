@@ -1,3 +1,4 @@
+import { clubLinks, type ChatChannelConfig } from '../config/clubLinks';
 import type {
   CurrentTermMembership,
   DuesSource,
@@ -114,11 +115,13 @@ function normalizeHeader(header: string): string {
 
 /**
  * Auto-detects column roles from uploaded CSV header names without assigning
- * the same column index twice.
+ * the same column index twice. Invite columns are detected for active channels.
  */
 export function autoDetectCsvColumns(
   headers: readonly string[],
+  chatChannels: readonly Pick<ChatChannelConfig, 'id'>[] = clubLinks.chatChannels,
 ): CsvColumnMapping {
+  const enabledChannelIds = new Set(chatChannels.map((ch) => ch.id));
   const mapping: CsvColumnMapping = {
     name: null,
     email: null,
@@ -179,14 +182,18 @@ export function autoDetectCsvColumns(
       h === 'paid' ||
       h === 'semester',
   );
-  claim(
-    'groupmeInvited',
-    (h) => h.includes('groupme') || h === 'gm',
-  );
-  claim(
-    'teamreachInvited',
-    (h) => h.includes('teamreach') || h === 'tr',
-  );
+  if (enabledChannelIds.has('groupme')) {
+    claim(
+      'groupmeInvited',
+      (h) => h.includes('groupme') || h === 'gm',
+    );
+  }
+  if (enabledChannelIds.has('teamreach')) {
+    claim(
+      'teamreachInvited',
+      (h) => h.includes('teamreach') || h === 'tr',
+    );
+  }
 
   // Generic fallbacks if not yet claimed
   claim('name', (h) => h.includes('name'));

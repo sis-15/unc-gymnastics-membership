@@ -1,3 +1,4 @@
+import { clubLinks, type ChatChannelConfig } from '../config/clubLinks';
 import type { CompetitionMember, CurrentTermMembership } from '../types/database';
 import { getDuesSourceLabel } from './dashboardMetrics';
 
@@ -123,10 +124,12 @@ export function parseCsv(rawCsv: string): {
 }
 
 /**
- * Serializes the main `/admin` member roster view cleanly for CSV download.
+ * Serializes the main `/admin` member roster view cleanly for CSV download,
+ * outputting invite columns dynamically for the currently enabled chat channels.
  */
 export function serializeMainRosterCsv(
   members: readonly CurrentTermMembership[],
+  chatChannels: readonly Pick<ChatChannelConfig, 'label' | 'inviteField'>[] = clubLinks.chatChannels,
 ): string {
   return serializeCsv(
     [
@@ -135,8 +138,7 @@ export function serializeMainRosterCsv(
       'DSE Status',
       'Dues Status',
       'Dues Source',
-      'GroupMe Invited',
-      'TeamReach Invited',
+      ...chatChannels.map((channel) => `${channel.label} Invited`),
     ],
     members.map((member) => [
       member.name,
@@ -146,8 +148,9 @@ export function serializeMainRosterCsv(
       member.dues_status === 'paid'
         ? getDuesSourceLabel(member.dues_source)
         : '',
-      member.groupme_invited ? 'Yes' : 'No',
-      member.teamreach_invited ? 'Yes' : 'No',
+      ...chatChannels.map((channel) =>
+        member[channel.inviteField] ? 'Yes' : 'No',
+      ),
     ]),
   );
 }

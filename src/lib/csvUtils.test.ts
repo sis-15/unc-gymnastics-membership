@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { resolveChatChannels } from '../config/clubLinks';
 import type { CompetitionMember, CurrentTermMembership } from '../types/database';
 import {
   escapeCsvCell,
@@ -53,10 +54,27 @@ describe('escapeCsvCell & RFC 4180 serialization', () => {
       teamreach_invited: false,
     };
 
-    expect(serializeMainRosterCsv([member])).toBe(
+    expect(
+      serializeMainRosterCsv(
+        [member],
+        resolveChatChannels({ VITE_CHAT_CHANNELS: 'groupme,teamreach' }),
+      ),
+    ).toBe(
       [
         'Name,UNC Email,DSE Status,Dues Status,Dues Source,GroupMe Invited,TeamReach Invited',
         'Jane Doe,jane@unc.edu,Approved-Active,paid,Full Year,Yes,No',
+      ].join('\r\n'),
+    );
+
+    expect(
+      serializeMainRosterCsv(
+        [member],
+        resolveChatChannels({ VITE_CHAT_CHANNELS: 'groupme' }),
+      ),
+    ).toBe(
+      [
+        'Name,UNC Email,DSE Status,Dues Status,Dues Source,GroupMe Invited',
+        'Jane Doe,jane@unc.edu,Approved-Active,paid,Full Year,Yes',
       ].join('\r\n'),
     );
 

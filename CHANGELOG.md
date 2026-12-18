@@ -4,6 +4,7 @@ All notable updates to the UNC Club Gymnastics Membership Management System.
 
 ## 2026-12-18 — Audit History, Spring Rollover & Officer CSV Tools
 
+- **Unified Chat Channels & Officer Guide:** Replaced hardcoded TeamReach links with configurable `VITE_CHAT_CHANNELS` (`GroupMe` & `TeamReach`) across public check-in, invite toggles, `Needs Invite`, and CSV import/export, and added a collapsible **Officer Guide** drawer in `/admin`.
 - **CSV Export & Dynamic CSV Importer:** Added RFC 4180 CSV export (with formula-injection neutralization) on both the main roster and competition rosters, plus a 2-step **Import CSV** modal supporting column auto-detection/remapping, treasurer label parsing (`full year`, `exec`, `exempt`, `fall only`), email-less exact-name matching, and no-downgrade dry-run previews.
 - **Needs Invite Filter Chip:** Added the `Needs Invite` preset chip in `/admin` (`Approved-Active` + paid/exempt members still awaiting GroupMe or TeamReach invites).
 - **Member Audit History & Revert:** Added per-member audit history drawer in `/admin` reading `member_audit_log`, computing field-level diffs (ignoring noisy sync timestamps), and providing inline-confirmed one-click revert.

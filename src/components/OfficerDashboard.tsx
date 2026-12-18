@@ -69,6 +69,7 @@ import { ImportCsvModal } from './ImportCsvModal';
 import { MemberHistoryDrawer } from './MemberHistoryDrawer';
 import { MembersTable } from './MembersTable';
 import { MerchPanel } from './MerchPanel';
+import { OfficerGuideDrawer } from './OfficerGuideDrawer';
 import { SpringRolloverModal } from './SpringRolloverModal';
 import { TermsAndLinksPanel } from './TermsAndLinksPanel';
 import { ThemeToggle } from './ThemeToggle';
@@ -142,6 +143,7 @@ export function OfficerDashboard({
   const [csvSummary, setCsvSummary] = useState<CsvImportApplySummary | null>(
     null,
   );
+  const [guideOpen, setGuideOpen] = useState(false);
 
   const loadData = useCallback(async () => {
     setErrorMessage(null);
@@ -580,6 +582,14 @@ export function OfficerDashboard({
           <button
             type="button"
             className="btn btn-secondary"
+            onClick={() => setGuideOpen(true)}
+          >
+            Officer Guide
+          </button>
+
+          <button
+            type="button"
+            className="btn btn-secondary"
             onClick={onNavigateHome}
           >
             Member Page
@@ -951,6 +961,10 @@ export function OfficerDashboard({
           onClose={() => setCsvImportOpen(false)}
           onCompleted={handleCsvImportCompleted}
         />
+      )}
+
+      {guideOpen && (
+        <OfficerGuideDrawer onClose={() => setGuideOpen(false)} />
       )}
     </div>
   );

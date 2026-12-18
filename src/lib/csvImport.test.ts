@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { resolveChatChannels } from '../config/clubLinks';
 import type { CurrentTermMembership } from '../types/database';
 import {
   autoDetectCsvColumns,
@@ -31,22 +32,41 @@ function makeMember(
 }
 
 describe('autoDetectCsvColumns & treasurer label parsing', () => {
-  it('auto-detects standard and treasurer CSV column headers', () => {
-    const mapping = autoDetectCsvColumns([
+  it('auto-detects standard and treasurer CSV column headers respecting active chat channels', () => {
+    const headers = [
       'Full Name',
       'UNC Email',
       'Dues Coverage',
       'DSE Status',
       'GroupMe Invited',
       'TeamReach',
-    ]);
+    ];
 
-    expect(mapping).toEqual({
+    expect(
+      autoDetectCsvColumns(
+        headers,
+        resolveChatChannels({ VITE_CHAT_CHANNELS: 'groupme,teamreach' }),
+      ),
+    ).toEqual({
       name: 0,
       email: 1,
       dues: 2,
       dseStatus: 3,
       groupmeInvited: 4,
+      teamreachInvited: 5,
+    });
+
+    expect(
+      autoDetectCsvColumns(
+        headers,
+        resolveChatChannels({ VITE_CHAT_CHANNELS: 'teamreach' }),
+      ),
+    ).toEqual({
+      name: 0,
+      email: 1,
+      dues: 2,
+      dseStatus: 3,
+      groupmeInvited: null,
       teamreachInvited: 5,
     });
   });

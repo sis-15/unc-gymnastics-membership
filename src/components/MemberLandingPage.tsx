@@ -1,5 +1,10 @@
 import { useEffect, useState, type FormEvent, type MouseEvent } from 'react';
-import { clubLinks } from '../config/clubLinks';
+import type { ChatChannelId } from '../config/clubLinks';
+import {
+  CHAT_INVITE_FALLBACK_MESSAGE,
+  clubLinks,
+  formatChatChannelList,
+} from '../config/clubLinks';
 import {
   checkInStatus,
   fetchPublicCheckInConfig,
@@ -24,7 +29,8 @@ export function MemberLandingPage({
   const [activePlans, setActivePlans] = useState<DuesPlan[]>([]);
   const [storeItems, setStoreItems] = useState<StoreItem[]>([]);
   const [settingsFallback, setSettingsFallback] = useState(false);
-  const [copiedCode, setCopiedCode] = useState(false);
+  const [copiedChannelId, setCopiedChannelId] =
+    useState<ChatChannelId | null>(null);
   const [lookupEmail, setLookupEmail] = useState('');
   const [checkingStatus, setCheckingStatus] = useState(false);
   const [lookupError, setLookupError] = useState<string | null>(null);
@@ -58,11 +64,17 @@ export function MemberLandingPage({
     };
   }, []);
 
-  async function handleCopyCode() {
+  async function handleCopyCode(channelId: ChatChannelId, code: string) {
     try {
-      await navigator.clipboard.writeText(clubLinks.teamReachCode);
-      setCopiedCode(true);
-      window.setTimeout(() => setCopiedCode(false), 2000);
+      await navigator.clipboard.writeText(code);
+      setCopiedChannelId(channelId);
+      window.setTimeout(
+        () =>
+          setCopiedChannelId((current) =>
+            current === channelId ? null : current,
+          ),
+        2000,
+      );
     } catch {
       // Clipboard API may be unavailable in some contexts; code remains visible
     }
@@ -108,6 +120,50 @@ export function MemberLandingPage({
     activePlans,
     clubLinks.dueflowUrl,
   );
+
+  function renderChatChannelCards(compact = false) {
+    return (
+      <div className="chat-channels-list">
+        {clubLinks.chatChannels.map((channel) => (
+          <div key={channel.id} className="chat-channel-card">
+            <div className="chat-channel-head">
+              <strong>{channel.label}</strong>
+              {!channel.url && !channel.code && (
+                <span className="muted">{CHAT_INVITE_FALLBACK_MESSAGE}</span>
+              )}
+            </div>
+            {channel.code && (
+              <div className="code-box">
+                <div>
+                  <span className="code-label">Group Code</span>
+                  <span className="group-code">{channel.code}</span>
+                </div>
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-small"
+                  onClick={() => handleCopyCode(channel.id, channel.code!)}
+                >
+                  {copiedChannelId === channel.id ? 'Copied' : 'Copy Code'}
+                </button>
+              </div>
+            )}
+            {channel.url && (
+              <div className="step-actions">
+                <a
+                  href={channel.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className={`btn btn-secondary btn-tap ${compact ? 'btn-small' : ''}`}
+                >
+                  Open {channel.label} ↗
+                </a>
+              </div>
+            )}
+          </div>
+        ))}
+      </div>
+    );
+  }
 
   return (
     <main className="landing-shell">
@@ -222,6 +278,13 @@ export function MemberLandingPage({
                         : `${statusResult.dues_status} (open gym)`}
                     </span>
                   </span>
+                </div>
+              )}
+
+              {statusResult.found && statusResult.is_active && (
+                <div className="lookup-chat-channels">
+                  <span className="code-label">Club Chat Access</span>
+                  {renderChatChannelCards(true)}
                 </div>
               )}
 
@@ -373,41 +436,18 @@ export function MemberLandingPage({
             </div>
             <div className="step-body">
               <div className="step-heading">
-                <h2>Join TeamReach</h2>
+                <h2>Join {formatChatChannelList(clubLinks.chatChannels)}</h2>
                 <span className="status-indicator status-info">
                   <span className="status-dot" aria-hidden="true" />
                   Required
                 </span>
               </div>
               <p className="muted">
-                Request to join with the code below. Officers approve requests
-                once your eligibility is verified.
+                Join the club chat channel(s) below once your eligibility is
+                cleared by an officer.
               </p>
 
-              <div className="code-box">
-                <div>
-                  <span className="code-label">Group Code</span>
-                  <span className="group-code">{clubLinks.teamReachCode}</span>
-                </div>
-                <button
-                  type="button"
-                  className="btn btn-secondary btn-small"
-                  onClick={handleCopyCode}
-                >
-                  {copiedCode ? 'Copied' : 'Copy Code'}
-                </button>
-              </div>
-
-              <div className="step-actions">
-                <a
-                  href={clubLinks.teamReachUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="btn btn-secondary btn-tap"
-                >
-                  Open TeamReach ↗
-                </a>
-              </div>
+              {renderChatChannelCards(false)}
             </div>
           </li>
         </ol>

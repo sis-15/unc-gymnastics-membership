@@ -1,3 +1,8 @@
+import {
+  clubLinks,
+  memberNeedsChatInvite,
+  type ChatChannelConfig,
+} from '../config/clubLinks';
 import type {
   CurrentTermMembership,
   DuesSource,
@@ -219,18 +224,16 @@ export function classifyRosterPreset(
 }
 
 /**
- * Returns true for cleared members who still need a GroupMe or TeamReach invite.
+ * Returns true for cleared members who still need an invite in any enabled chat channel.
  */
 export function isNeedsInvite(
   member: Pick<
     CurrentTermMembership,
     'dse_status' | 'dues_status' | 'groupme_invited' | 'teamreach_invited'
   >,
+  chatChannels: readonly Pick<ChatChannelConfig, 'inviteField'>[] = clubLinks.chatChannels,
 ): boolean {
-  return (
-    classifyRosterPreset(member) === 'cleared' &&
-    (!member.groupme_invited || !member.teamreach_invited)
-  );
+  return memberNeedsChatInvite(member, chatChannels);
 }
 
 /**
@@ -241,6 +244,7 @@ export function countRosterPresets(
     CurrentTermMembership,
     'dse_status' | 'dues_status' | 'groupme_invited' | 'teamreach_invited'
   >[],
+  chatChannels: readonly Pick<ChatChannelConfig, 'inviteField'>[] = clubLinks.chatChannels,
 ): RosterPresetCounts {
   const counts: RosterPresetCounts = {
     all: members.length,
@@ -254,10 +258,7 @@ export function countRosterPresets(
   for (const member of members) {
     const bucket = classifyRosterPreset(member);
     counts[bucket] += 1;
-    if (
-      bucket === 'cleared' &&
-      (!member.groupme_invited || !member.teamreach_invited)
-    ) {
+    if (isNeedsInvite(member, chatChannels)) {
       counts.needs_invite += 1;
     }
   }
@@ -273,12 +274,16 @@ export function filterMembersByPreset<
     CurrentTermMembership,
     'dse_status' | 'dues_status' | 'groupme_invited' | 'teamreach_invited'
   >,
->(members: readonly T[], preset: RosterFilterPreset): T[] {
+>(
+  members: readonly T[],
+  preset: RosterFilterPreset,
+  chatChannels: readonly Pick<ChatChannelConfig, 'inviteField'>[] = clubLinks.chatChannels,
+): T[] {
   if (preset === 'all') {
     return [...members];
   }
   if (preset === 'needs_invite') {
-    return members.filter(isNeedsInvite);
+    return members.filter((member) => isNeedsInvite(member, chatChannels));
   }
   return members.filter((member) => classifyRosterPreset(member) === preset);
 }

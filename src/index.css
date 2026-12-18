@@ -1362,6 +1362,106 @@ html.dark .drawer-backdrop {
   }
 }
 
+/* Public Multi-Channel Chat Cards */
+.lookup-chat-channels {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.chat-channels-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.chat-channel-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+
+.chat-channel-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.chat-channel-head strong {
+  font-size: 13.5px;
+  color: var(--navy);
+}
+
+/* Officer Guide Accordion Sections */
+.guide-intro {
+  font-size: 13px;
+}
+
+.guide-accordion-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.guide-accordion {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-alt);
+  padding: 10px 12px;
+}
+
+.guide-accordion-summary {
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--navy);
+  cursor: pointer;
+  list-style: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.guide-accordion-summary::-webkit-details-marker {
+  display: none;
+}
+
+.guide-accordion-summary::after {
+  content: '+';
+  font-family: var(--mono);
+  font-size: 14px;
+  color: var(--carolina-dark);
+}
+
+.guide-accordion[open] .guide-accordion-summary::after {
+  content: '−';
+}
+
+.guide-accordion-body {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--text);
+}
+
+.guide-accordion-body ul {
+  margin: 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
 /* Table */
 .table-scroll {
   overflow-x: auto;

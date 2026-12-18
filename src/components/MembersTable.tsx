@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { clubLinks, type ChatChannelConfig } from '../config/clubLinks';
 import {
   downloadCsvFile,
   getLocalDateStamp,
@@ -25,6 +26,7 @@ interface MembersTableProps {
   activeTermId: string;
   mode: 'exceptions' | 'all';
   emptyMessage: string;
+  chatChannels?: readonly ChatChannelConfig[];
   filterToolbar?: ReactNode;
   sortConfig: RosterSortConfig;
   onSortChange: (field: RosterSortField) => void;
@@ -112,6 +114,7 @@ export function MembersTable({
   activeTermId,
   mode,
   emptyMessage,
+  chatChannels = clubLinks.chatChannels,
   filterToolbar,
   sortConfig,
   onSortChange,
@@ -256,7 +259,7 @@ export function MembersTable({
     }
     const prefix = activeTermId || 'roster';
     const filename = `${prefix}-${mode === 'exceptions' ? 'exceptions' : 'roster'}-${getLocalDateStamp()}.csv`;
-    downloadCsvFile(filename, serializeMainRosterCsv(members));
+    downloadCsvFile(filename, serializeMainRosterCsv(members, chatChannels));
   }
 
   const controlsBar = (
@@ -488,42 +491,30 @@ export function MembersTable({
 
                 <td>
                   <div className="invite-toggles">
-                    <button
-                      type="button"
-                      aria-pressed={member.groupme_invited}
-                      className={`invite-toggle-btn ${
-                        member.groupme_invited ? 'is-invited' : ''
-                      }`}
-                      disabled={isBusy}
-                      onClick={() =>
-                        handleInviteToggle(
-                          member.unc_email,
-                          'groupme_invited',
-                          !member.groupme_invited,
-                        )
-                      }
-                    >
-                      <span className="status-dot" aria-hidden="true" />
-                      GroupMe
-                    </button>
-                    <button
-                      type="button"
-                      aria-pressed={member.teamreach_invited}
-                      className={`invite-toggle-btn ${
-                        member.teamreach_invited ? 'is-invited' : ''
-                      }`}
-                      disabled={isBusy}
-                      onClick={() =>
-                        handleInviteToggle(
-                          member.unc_email,
-                          'teamreach_invited',
-                          !member.teamreach_invited,
-                        )
-                      }
-                    >
-                      <span className="status-dot" aria-hidden="true" />
-                      TeamReach
-                    </button>
+                    {chatChannels.map((channel) => {
+                      const invited = member[channel.inviteField];
+                      return (
+                        <button
+                          key={channel.id}
+                          type="button"
+                          aria-pressed={invited}
+                          className={`invite-toggle-btn ${
+                            invited ? 'is-invited' : ''
+                          }`}
+                          disabled={isBusy}
+                          onClick={() =>
+                            handleInviteToggle(
+                              member.unc_email,
+                              channel.inviteField,
+                              !invited,
+                            )
+                          }
+                        >
+                          <span className="status-dot" aria-hidden="true" />
+                          {channel.label}
+                        </button>
+                      );
+                    })}
                   </div>
                 </td>
 

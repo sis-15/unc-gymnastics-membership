@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState, type ChangeEvent } from 'react';
+import { clubLinks } from '../config/clubLinks';
 import {
   autoDetectCsvColumns,
   planCsvImport,
@@ -20,7 +21,7 @@ interface ImportCsvModalProps {
   onCompleted: (summary: CsvImportApplySummary) => Promise<void>;
 }
 
-const COLUMN_ROLES: ReadonlyArray<{
+const BASE_COLUMN_ROLES: ReadonlyArray<{
   key: keyof CsvColumnMapping;
   label: string;
 }> = [
@@ -28,8 +29,6 @@ const COLUMN_ROLES: ReadonlyArray<{
   { key: 'email', label: 'UNC Email' },
   { key: 'dues', label: 'Dues Coverage / Status' },
   { key: 'dseStatus', label: 'DSE Status' },
-  { key: 'groupmeInvited', label: 'GroupMe Invited' },
-  { key: 'teamreachInvited', label: 'TeamReach Invited' },
 ];
 
 export function ImportCsvModal({
@@ -39,6 +38,15 @@ export function ImportCsvModal({
   onClose,
   onCompleted,
 }: ImportCsvModalProps) {
+  const columnRoles = useMemo(() => {
+    const channelRoles = clubLinks.chatChannels.map((channel) => ({
+      key: (channel.id === 'groupme'
+        ? 'groupmeInvited'
+        : 'teamreachInvited') as keyof CsvColumnMapping,
+      label: `${channel.label} Invited`,
+    }));
+    return [...BASE_COLUMN_ROLES, ...channelRoles];
+  }, []);
   const [step, setStep] = useState<'map' | 'preview'>('map');
   const [fileName, setFileName] = useState<string | null>(null);
   const [headers, setHeaders] = useState<string[]>([]);
@@ -219,7 +227,7 @@ export function ImportCsvModal({
               {headers.length > 0 && (
                 <>
                   <div className="csv-mapping-grid">
-                    {COLUMN_ROLES.map((role) => (
+                    {columnRoles.map((role) => (
                       <label key={role.key} className="field">
                         <span>{role.label}</span>
                         <select
