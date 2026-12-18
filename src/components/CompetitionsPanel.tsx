@@ -1,4 +1,10 @@
 import { useMemo, useState, type FormEvent } from 'react';
+import {
+  downloadCsvFile,
+  getLocalDateStamp,
+  serializeCompetitionRosterCsv,
+  slugifyFilenamePart,
+} from '../lib/csvUtils';
 import type {
   ClubMemberOption,
   CompetitionInput,
@@ -252,6 +258,14 @@ export function CompetitionsPanel({
     await runAction(`remove-${row.id}`, async () => {
       await onRemoveCompetitionMember(row.id);
     });
+  }
+
+  function handleExportMeetCsv() {
+    if (!selectedMeet || filteredRoster.length === 0) {
+      return;
+    }
+    const filename = `${slugifyFilenamePart(selectedMeet.name)}-${getLocalDateStamp()}.csv`;
+    downloadCsvFile(filename, serializeCompetitionRosterCsv(filteredRoster));
   }
 
   return (
@@ -563,34 +577,44 @@ export function CompetitionsPanel({
               </p>
             </div>
 
-            <div className="tabs" role="tablist" aria-label="Filter meet roster">
+            <div className="roster-toolbar-actions">
+              <div className="tabs" role="tablist" aria-label="Filter meet roster">
+                <button
+                  type="button"
+                  className={`tab-btn ${statusFilter === 'all' ? 'is-active' : ''}`}
+                  onClick={() => setStatusFilter('all')}
+                >
+                  All ({rosterCounts.total})
+                </button>
+                <button
+                  type="button"
+                  className={`tab-btn ${statusFilter === 'unpaid' ? 'is-active' : ''}`}
+                  onClick={() => setStatusFilter('unpaid')}
+                >
+                  Unpaid ({rosterCounts.unpaid})
+                </button>
+                <button
+                  type="button"
+                  className={`tab-btn ${statusFilter === 'paid' ? 'is-active' : ''}`}
+                  onClick={() => setStatusFilter('paid')}
+                >
+                  Paid ({rosterCounts.paid})
+                </button>
+                <button
+                  type="button"
+                  className={`tab-btn ${statusFilter === 'waived' ? 'is-active' : ''}`}
+                  onClick={() => setStatusFilter('waived')}
+                >
+                  Waived ({rosterCounts.waived})
+                </button>
+              </div>
               <button
                 type="button"
-                className={`tab-btn ${statusFilter === 'all' ? 'is-active' : ''}`}
-                onClick={() => setStatusFilter('all')}
+                className="btn btn-secondary btn-small"
+                disabled={filteredRoster.length === 0}
+                onClick={handleExportMeetCsv}
               >
-                All ({rosterCounts.total})
-              </button>
-              <button
-                type="button"
-                className={`tab-btn ${statusFilter === 'unpaid' ? 'is-active' : ''}`}
-                onClick={() => setStatusFilter('unpaid')}
-              >
-                Unpaid ({rosterCounts.unpaid})
-              </button>
-              <button
-                type="button"
-                className={`tab-btn ${statusFilter === 'paid' ? 'is-active' : ''}`}
-                onClick={() => setStatusFilter('paid')}
-              >
-                Paid ({rosterCounts.paid})
-              </button>
-              <button
-                type="button"
-                className={`tab-btn ${statusFilter === 'waived' ? 'is-active' : ''}`}
-                onClick={() => setStatusFilter('waived')}
-              >
-                Waived ({rosterCounts.waived})
+                Export CSV
               </button>
             </div>
           </div>

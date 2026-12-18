@@ -42,6 +42,7 @@ export type RosterFilterPreset =
   | 'cleared'
   | 'needs_dues'
   | 'needs_dse'
+  | 'needs_invite'
   | 'incomplete';
 
 export interface RosterPresetCounts {
@@ -49,6 +50,7 @@ export interface RosterPresetCounts {
   cleared: number;
   needs_dues: number;
   needs_dse: number;
+  needs_invite: number;
   incomplete: number;
 }
 
@@ -217,35 +219,66 @@ export function classifyRosterPreset(
 }
 
 /**
- * Counts members across `all`, `cleared`, `needs_dues`, `needs_dse`, and `incomplete`.
+ * Returns true for cleared members who still need a GroupMe or TeamReach invite.
+ */
+export function isNeedsInvite(
+  member: Pick<
+    CurrentTermMembership,
+    'dse_status' | 'dues_status' | 'groupme_invited' | 'teamreach_invited'
+  >,
+): boolean {
+  return (
+    classifyRosterPreset(member) === 'cleared' &&
+    (!member.groupme_invited || !member.teamreach_invited)
+  );
+}
+
+/**
+ * Counts members across `all`, `cleared`, `needs_dues`, `needs_dse`, `needs_invite`, and `incomplete`.
  */
 export function countRosterPresets(
-  members: readonly Pick<CurrentTermMembership, 'dse_status' | 'dues_status'>[],
+  members: readonly Pick<
+    CurrentTermMembership,
+    'dse_status' | 'dues_status' | 'groupme_invited' | 'teamreach_invited'
+  >[],
 ): RosterPresetCounts {
   const counts: RosterPresetCounts = {
     all: members.length,
     cleared: 0,
     needs_dues: 0,
     needs_dse: 0,
+    needs_invite: 0,
     incomplete: 0,
   };
 
   for (const member of members) {
     const bucket = classifyRosterPreset(member);
     counts[bucket] += 1;
+    if (
+      bucket === 'cleared' &&
+      (!member.groupme_invited || !member.teamreach_invited)
+    ) {
+      counts.needs_invite += 1;
+    }
   }
 
   return counts;
 }
 
 /**
- * Filters members by a preset status filter (`all`, `cleared`, `needs_dues`, `needs_dse`, `incomplete`).
+ * Filters members by a preset status filter (`all`, `cleared`, `needs_dues`, `needs_dse`, `needs_invite`, `incomplete`).
  */
 export function filterMembersByPreset<
-  T extends Pick<CurrentTermMembership, 'dse_status' | 'dues_status'>,
+  T extends Pick<
+    CurrentTermMembership,
+    'dse_status' | 'dues_status' | 'groupme_invited' | 'teamreach_invited'
+  >,
 >(members: readonly T[], preset: RosterFilterPreset): T[] {
   if (preset === 'all') {
     return [...members];
+  }
+  if (preset === 'needs_invite') {
+    return members.filter(isNeedsInvite);
   }
   return members.filter((member) => classifyRosterPreset(member) === preset);
 }

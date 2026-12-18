@@ -159,8 +159,22 @@ describe('dashboardMetrics', () => {
       cleared: 2,
       needs_dues: 1,
       needs_dse: 2,
+      needs_invite: 2,
       incomplete: 1,
     });
+
+    // When a cleared member already has both GroupMe and TeamReach invites, Needs Invite drops
+    const withInvites = members.map((m) =>
+      m.id === '1'
+        ? { ...m, groupme_invited: true, teamreach_invited: true }
+        : m.id === '2'
+          ? { ...m, groupme_invited: true, teamreach_invited: false }
+          : m,
+    );
+    expect(countRosterPresets(withInvites).needs_invite).toBe(1);
+    expect(
+      filterMembersByPreset(withInvites, 'needs_invite').map((m) => m.id),
+    ).toEqual(['2']);
 
     expect(filterMembersByPreset(members, 'all').map((m) => m.id)).toEqual([
       '1',
@@ -191,6 +205,7 @@ describe('dashboardMetrics', () => {
       cleared: 1,
       needs_dues: 0,
       needs_dse: 1,
+      needs_invite: 1,
       incomplete: 0,
     });
     expect(filterMembersByPreset(searched, 'needs_dse').map((m) => m.id)).toEqual([

@@ -43,6 +43,7 @@ import {
   updateTerm,
   type CompetitionInput,
   type CreateTermInput,
+  type CsvImportApplySummary,
   type DashboardData,
   type DseImportSummary,
   type DueFlowSyncSummary,
@@ -64,6 +65,7 @@ import { AddMemberModal } from './AddMemberModal';
 import { ChangelogModal } from './ChangelogModal';
 import { CompetitionsPanel } from './CompetitionsPanel';
 import { DseImportPanel } from './DseImportPanel';
+import { ImportCsvModal } from './ImportCsvModal';
 import { MemberHistoryDrawer } from './MemberHistoryDrawer';
 import { MembersTable } from './MembersTable';
 import { MerchPanel } from './MerchPanel';
@@ -88,6 +90,7 @@ const ROSTER_PRESET_OPTIONS: ReadonlyArray<{
   { id: 'cleared', label: 'Cleared', dotClass: 'status-active' },
   { id: 'needs_dues', label: 'Needs Dues', dotClass: 'status-info' },
   { id: 'needs_dse', label: 'Needs DSE', dotClass: 'status-dse_incomplete' },
+  { id: 'needs_invite', label: 'Needs Invite', dotClass: 'status-not_present' },
   { id: 'incomplete', label: 'Incomplete', dotClass: 'status-dues_unpaid' },
 ];
 
@@ -135,6 +138,10 @@ export function OfficerDashboard({
   const [rolloverSummary, setRolloverSummary] = useState<
     (SpringRolloverResult & { fallTermId: string; springTermId: string }) | null
   >(null);
+  const [csvImportOpen, setCsvImportOpen] = useState(false);
+  const [csvSummary, setCsvSummary] = useState<CsvImportApplySummary | null>(
+    null,
+  );
 
   const loadData = useCallback(async () => {
     setErrorMessage(null);
@@ -248,6 +255,11 @@ export function OfficerDashboard({
     },
   ) {
     setRolloverSummary(summaryResult);
+    await loadData();
+  }
+
+  async function handleCsvImportCompleted(summaryResult: CsvImportApplySummary) {
+    setCsvSummary(summaryResult);
     await loadData();
   }
 
@@ -637,6 +649,25 @@ export function OfficerDashboard({
         </div>
       )}
 
+      {csvSummary && (
+        <div className="alert alert-success" role="status">
+          <div className="alert-row">
+            <span>
+              <strong>CSV import applied:</strong> Created {csvSummary.created}{' '}
+              · Upgraded {csvSummary.upgraded} · Unchanged{' '}
+              {csvSummary.unchanged} · Unmatched {csvSummary.unmatched}
+            </span>
+            <button
+              type="button"
+              className="btn-link btn-small-link"
+              onClick={() => setCsvSummary(null)}
+            >
+              Dismiss
+            </button>
+          </div>
+        </div>
+      )}
+
       <section className="cards-grid" aria-label="Membership summary">
         <article className="summary-card card-active">
           <span className="card-label">Active Members</span>
@@ -744,6 +775,14 @@ export function OfficerDashboard({
                 type="button"
                 className="btn btn-secondary btn-small"
                 disabled={!data}
+                onClick={() => setCsvImportOpen(true)}
+              >
+                Import CSV
+              </button>
+              <button
+                type="button"
+                className="btn btn-secondary btn-small"
+                disabled={!data}
                 onClick={() => setAddMemberOpen(true)}
               >
                 + Add Member
@@ -761,6 +800,7 @@ export function OfficerDashboard({
             />
             <MembersTable
               members={exceptionMembers}
+              activeTermId={data?.settings.active_term_id ?? ''}
               mode="exceptions"
               emptyMessage={
                 unmatchedPayments.length > 0
@@ -780,6 +820,7 @@ export function OfficerDashboard({
         ) : activeTab === 'all' ? (
           <MembersTable
             members={filteredAllMembers}
+            activeTermId={data?.settings.active_term_id ?? ''}
             mode="all"
             emptyMessage={
               (data?.members.length ?? 0) === 0
@@ -899,6 +940,16 @@ export function OfficerDashboard({
           clubMembers={data?.clubMembers ?? []}
           onClose={() => setRolloverOpen(false)}
           onCompleted={handleRolloverCompleted}
+        />
+      )}
+
+      {csvImportOpen && data && (
+        <ImportCsvModal
+          activeTermId={data.settings.active_term_id}
+          existingMembers={data.members}
+          clubMembers={data.clubMembers}
+          onClose={() => setCsvImportOpen(false)}
+          onCompleted={handleCsvImportCompleted}
         />
       )}
     </div>

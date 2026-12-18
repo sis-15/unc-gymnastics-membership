@@ -1309,6 +1309,59 @@ html.dark .drawer-backdrop {
   padding-top: 4px;
 }
 
+/* Dynamic CSV Importer Modal */
+.csv-step-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.csv-file-input {
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px dashed var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-alt);
+  color: var(--text);
+  font-family: inherit;
+  font-size: 13px;
+}
+
+.csv-mapping-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.csv-guardrails {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+
+.csv-preview-stats {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+.csv-summary-toggle {
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--navy);
+  cursor: pointer;
+  margin-bottom: 6px;
+}
+
+@media (max-width: 560px) {
+  .csv-mapping-grid,
+  .csv-preview-stats {
+    grid-template-columns: 1fr;
+  }
+}
+
 /* Table */
 .table-scroll {
   overflow-x: auto;

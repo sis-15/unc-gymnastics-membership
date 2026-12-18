@@ -32,6 +32,7 @@ import {
   type RolloverSourceRow,
   type SpringRolloverPlan,
 } from './adminWorkflows';
+import type { CsvImportPlan } from './csvImport';
 import {
   prepareManualMemberInput,
   type ManualMemberInput,
@@ -1164,5 +1165,77 @@ export async function executeSpringRollover(
     created: plan.toCreate.length,
     upgraded: plan.toUpgrade.length,
     skipped: plan.toSkip.length,
+  };
+}
+
+export interface CsvImportApplySummary {
+  created: number;
+  upgraded: number;
+  unchanged: number;
+  unmatched: number;
+}
+
+export async function executeCsvImport(
+  activeTermId: string,
+  plan: CsvImportPlan,
+): Promise<CsvImportApplySummary> {
+  const supabase = requireSupabase();
+
+  if (plan.toCreate.length > 0) {
+    const memberRows = plan.toCreate.map((item) => ({
+      unc_email: item.unc_email,
+      name: item.name,
+    }));
+
+    const { error: membersError } = await supabase
+      .from('members')
+      .upsert(memberRows, { onConflict: 'unc_email' });
+
+    if (membersError) {
+      throw new Error(
+        `Failed to create CSV member profiles: ${membersError.message}`,
+      );
+    }
+
+    const membershipRows = plan.toCreate.map((item) => ({
+      unc_email: item.unc_email,
+      term_id: activeTermId,
+      dse_status: item.dse_status,
+      dues_status: item.dues_status,
+      dues_source: item.dues_source,
+      groupme_invited: item.groupme_invited,
+      teamreach_invited: item.teamreach_invited,
+    }));
+
+    const { error: tmError } = await supabase
+      .from('term_memberships')
+      .upsert(membershipRows, { onConflict: 'unc_email,term_id' });
+
+    if (tmError) {
+      throw new Error(
+        `Failed to create CSV term memberships: ${tmError.message}`,
+      );
+    }
+  }
+
+  for (const item of plan.toUpgrade) {
+    const { error: upgradeError } = await supabase
+      .from('term_memberships')
+      .update(item.patch)
+      .eq('unc_email', item.unc_email)
+      .eq('term_id', activeTermId);
+
+    if (upgradeError) {
+      throw new Error(
+        `Failed to update ${item.unc_email}: ${upgradeError.message}`,
+      );
+    }
+  }
+
+  return {
+    created: plan.toCreate.length,
+    upgraded: plan.toUpgrade.length,
+    unchanged: plan.unchanged.length,
+    unmatched: plan.unmatched.length,
   };
 }

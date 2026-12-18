@@ -1,5 +1,10 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import {
+  downloadCsvFile,
+  getLocalDateStamp,
+  serializeMainRosterCsv,
+} from '../lib/csvUtils';
+import {
   DUES_SOURCE_LABELS,
   DUES_SOURCE_OPTIONS,
   formatMemberEmailsForBcc,
@@ -17,6 +22,7 @@ import type {
 
 interface MembersTableProps {
   members: CurrentTermMembership[];
+  activeTermId: string;
   mode: 'exceptions' | 'all';
   emptyMessage: string;
   filterToolbar?: ReactNode;
@@ -103,6 +109,7 @@ function getSortSymbol(
 
 export function MembersTable({
   members,
+  activeTermId,
   mode,
   emptyMessage,
   filterToolbar,
@@ -243,6 +250,15 @@ export function MembersTable({
     );
   }
 
+  function handleExportCsv() {
+    if (members.length === 0) {
+      return;
+    }
+    const prefix = activeTermId || 'roster';
+    const filename = `${prefix}-${mode === 'exceptions' ? 'exceptions' : 'roster'}-${getLocalDateStamp()}.csv`;
+    downloadCsvFile(filename, serializeMainRosterCsv(members));
+  }
+
   const controlsBar = (
     <div className="roster-controls-bar">
       {filterToolbar ?? <div />}
@@ -260,6 +276,15 @@ export function MembersTable({
           {showCopiedConfirmation
             ? `Copied ${copiedState.count} emails`
             : `Copy Emails (${emailList.count})`}
+        </button>
+        <button
+          type="button"
+          className="btn btn-secondary btn-small"
+          disabled={members.length === 0}
+          title="Download currently filtered and sorted rows as CSV"
+          onClick={handleExportCsv}
+        >
+          Export CSV
         </button>
       </div>
     </div>
