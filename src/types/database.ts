@@ -1,4 +1,6 @@
 export type DuesStatus = 'unpaid' | 'paid' | 'exempt';
+export type DuesSource = 'dueflow' | 'full_year' | 'exec' | 'manual';
+export type InviteChannel = 'groupme_invited' | 'teamreach_invited';
 export type PlanType = 'semester' | 'annual';
 export type StoreItemCategory = 'merch' | 'leotard';
 
@@ -6,6 +8,8 @@ export interface AppSettings {
   id: number;
   active_term_id: string;
   dues_required: boolean;
+  last_dse_import_at: string | null;
+  last_dueflow_sync_at: string | null;
 }
 
 export interface Term {
@@ -46,11 +50,14 @@ export interface CurrentTermMembership {
   term_id: string;
   dse_status: string;
   dues_status: DuesStatus;
+  dues_source: DuesSource | null;
   plan_type: PlanType | null;
   amount_paid: number | null;
   last_dse_sync: string | null;
   dues_required: boolean;
   is_active: boolean;
+  groupme_invited: boolean;
+  teamreach_invited: boolean;
 }
 
 export interface ImportLog {

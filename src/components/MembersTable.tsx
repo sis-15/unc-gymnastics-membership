@@ -1,11 +1,19 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import {
+  DUES_SOURCE_LABELS,
+  DUES_SOURCE_OPTIONS,
   formatMemberEmailsForBcc,
+  getDuesSourceLabel,
   getExceptionBadges,
   type RosterSortConfig,
   type RosterSortField,
 } from '../lib/dashboardMetrics';
-import type { CurrentTermMembership, DuesStatus } from '../types/database';
+import type {
+  CurrentTermMembership,
+  DuesSource,
+  DuesStatus,
+  InviteChannel,
+} from '../types/database';
 
 interface MembersTableProps {
   members: CurrentTermMembership[];
@@ -14,7 +22,17 @@ interface MembersTableProps {
   filterToolbar?: ReactNode;
   sortConfig: RosterSortConfig;
   onSortChange: (field: RosterSortField) => void;
-  onUpdateDuesStatus: (uncEmail: string, duesStatus: DuesStatus) => Promise<void>;
+  onUpdateDuesStatus: (
+    uncEmail: string,
+    duesStatus: DuesStatus,
+    duesSource?: DuesSource | null,
+  ) => Promise<void>;
+  onUpdateDuesSource: (uncEmail: string, duesSource: DuesSource) => Promise<void>;
+  onToggleInvite: (
+    uncEmail: string,
+    field: InviteChannel,
+    invited: boolean,
+  ) => Promise<void>;
   onAddPaymentEmail: (
     uncEmail: string,
     currentPaymentEmails: string[],
@@ -90,6 +108,8 @@ export function MembersTable({
   sortConfig,
   onSortChange,
   onUpdateDuesStatus,
+  onUpdateDuesSource,
+  onToggleInvite,
   onAddPaymentEmail,
   onRemovePaymentEmail,
 }: MembersTableProps) {
@@ -145,20 +165,55 @@ export function MembersTable({
     }, 2500);
   }
 
-  async function handleDuesChange(uncEmail: string, nextStatus: DuesStatus) {
+  async function runRowAction(
+    uncEmail: string,
+    fallbackMessage: string,
+    fn: () => Promise<void>,
+  ) {
     setBusyEmail(uncEmail);
     setRowError(null);
     try {
-      await onUpdateDuesStatus(uncEmail, nextStatus);
+      await fn();
     } catch (err) {
       setRowError({
         email: uncEmail,
-        message:
-          err instanceof Error ? err.message : 'Failed to update dues status.',
+        message: err instanceof Error ? err.message : fallbackMessage,
       });
     } finally {
       setBusyEmail(null);
     }
+  }
+
+  async function handleDuesChange(
+    member: CurrentTermMembership,
+    nextStatus: DuesStatus,
+  ) {
+    const nextSource: DuesSource | null =
+      nextStatus === 'paid' ? (member.dues_source ?? 'manual') : null;
+    await runRowAction(
+      member.unc_email,
+      'Failed to update dues status.',
+      () => onUpdateDuesStatus(member.unc_email, nextStatus, nextSource),
+    );
+  }
+
+  async function handleDuesSourceChange(
+    uncEmail: string,
+    nextSource: DuesSource,
+  ) {
+    await runRowAction(uncEmail, 'Failed to update dues source.', () =>
+      onUpdateDuesSource(uncEmail, nextSource),
+    );
+  }
+
+  async function handleInviteToggle(
+    uncEmail: string,
+    field: InviteChannel,
+    invited: boolean,
+  ) {
+    await runRowAction(uncEmail, 'Failed to update invite status.', () =>
+      onToggleInvite(uncEmail, field, invited),
+    );
   }
 
   async function handleAddEmailSubmit(
@@ -166,9 +221,7 @@ export function MembersTable({
     member: CurrentTermMembership,
   ) {
     event.preventDefault();
-    setBusyEmail(member.unc_email);
-    setRowError(null);
-    try {
+    await runRowAction(member.unc_email, 'Failed to add payment email.', async () => {
       await onAddPaymentEmail(
         member.unc_email,
         member.payment_emails,
@@ -176,40 +229,16 @@ export function MembersTable({
       );
       setNewPaymentEmail('');
       setEditingPaymentFor(null);
-    } catch (err) {
-      setRowError({
-        email: member.unc_email,
-        message:
-          err instanceof Error ? err.message : 'Failed to add payment email.',
-      });
-    } finally {
-      setBusyEmail(null);
-    }
+    });
   }
 
   async function handleRemoveEmail(
     member: CurrentTermMembership,
     emailToRemove: string,
   ) {
-    setBusyEmail(member.unc_email);
-    setRowError(null);
-    try {
-      await onRemovePaymentEmail(
-        member.unc_email,
-        member.payment_emails,
-        emailToRemove,
-      );
-    } catch (err) {
-      setRowError({
-        email: member.unc_email,
-        message:
-          err instanceof Error
-            ? err.message
-            : 'Failed to remove payment email.',
-      });
-    } finally {
-      setBusyEmail(null);
-    }
+    await runRowAction(member.unc_email, 'Failed to remove payment email.', () =>
+      onRemovePaymentEmail(member.unc_email, member.payment_emails, emailToRemove),
+    );
   }
 
   const controlsBar = (
@@ -317,6 +346,7 @@ export function MembersTable({
                   </span>
                 </button>
               </th>
+              <th>Invites</th>
               <th>Linked Payment Emails</th>
             </tr>
           </thead>
@@ -370,24 +400,103 @@ export function MembersTable({
                 </td>
 
                 <td>
-                  <select
-                    aria-label={`Dues status for ${member.name}`}
-                    className="dues-select"
-                    value={member.dues_status}
-                    disabled={isBusy}
-                    onChange={(event) =>
-                      handleDuesChange(
-                        member.unc_email,
-                        event.target.value as DuesStatus,
-                      )
-                    }
-                  >
-                    {DUES_OPTIONS.map((option) => (
-                      <option key={option} value={option}>
-                        {option}
-                      </option>
-                    ))}
-                  </select>
+                  <div className="dues-cell-stack">
+                    <select
+                      aria-label={`Dues status for ${member.name}`}
+                      className="dues-select"
+                      value={member.dues_status}
+                      disabled={isBusy}
+                      onChange={(event) =>
+                        handleDuesChange(
+                          member,
+                          event.target.value as DuesStatus,
+                        )
+                      }
+                    >
+                      {DUES_OPTIONS.map((option) => (
+                        <option key={option} value={option}>
+                          {option}
+                        </option>
+                      ))}
+                    </select>
+
+                    {member.dues_status === 'paid' && (
+                      <div className="dues-source-row">
+                        <span className="tag-dues-source">
+                          {getDuesSourceLabel(member.dues_source)}
+                        </span>
+                        <select
+                          aria-label={`Dues source for ${member.name}`}
+                          className="dues-source-select"
+                          value={member.dues_source ?? ''}
+                          disabled={isBusy}
+                          onChange={(event) => {
+                            const nextSource = event.target.value as
+                              | DuesSource
+                              | '';
+                            if (nextSource) {
+                              void handleDuesSourceChange(
+                                member.unc_email,
+                                nextSource,
+                              );
+                            }
+                          }}
+                        >
+                          {!member.dues_source && (
+                            <option value="" disabled>
+                              Set source…
+                            </option>
+                          )}
+                          {DUES_SOURCE_OPTIONS.map((source) => (
+                            <option key={source} value={source}>
+                              {DUES_SOURCE_LABELS[source]}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    )}
+                  </div>
+                </td>
+
+                <td>
+                  <div className="invite-toggles">
+                    <button
+                      type="button"
+                      aria-pressed={member.groupme_invited}
+                      className={`invite-toggle-btn ${
+                        member.groupme_invited ? 'is-invited' : ''
+                      }`}
+                      disabled={isBusy}
+                      onClick={() =>
+                        handleInviteToggle(
+                          member.unc_email,
+                          'groupme_invited',
+                          !member.groupme_invited,
+                        )
+                      }
+                    >
+                      <span className="status-dot" aria-hidden="true" />
+                      GroupMe
+                    </button>
+                    <button
+                      type="button"
+                      aria-pressed={member.teamreach_invited}
+                      className={`invite-toggle-btn ${
+                        member.teamreach_invited ? 'is-invited' : ''
+                      }`}
+                      disabled={isBusy}
+                      onClick={() =>
+                        handleInviteToggle(
+                          member.unc_email,
+                          'teamreach_invited',
+                          !member.teamreach_invited,
+                        )
+                      }
+                    >
+                      <span className="status-dot" aria-hidden="true" />
+                      TeamReach
+                    </button>
+                  </div>
                 </td>
 
                 <td>

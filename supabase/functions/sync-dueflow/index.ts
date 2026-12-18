@@ -9,6 +9,7 @@ import type {
 import {
   runDueFlowSync,
   type DueFlowSyncStore,
+  type TermMembershipLookupRow,
   type TermMembershipUpsertRow,
 } from './syncRunner.ts';
 
@@ -38,6 +39,7 @@ function createSupabaseSyncStore(
         settingsRes,
         termsRes,
         membersRes,
+        termMembershipsRes,
         competitionsRes,
         competitionMembersRes,
       ] = await Promise.all([
@@ -48,6 +50,9 @@ function createSupabaseSyncStore(
           .single(),
         adminClient.from('terms').select('id, start_date'),
         adminClient.from('members').select('unc_email, payment_emails'),
+        adminClient
+          .from('term_memberships')
+          .select('unc_email, term_id, dues_status, dues_source'),
         adminClient
           .from('competitions')
           .select('id, term_id, name, dueflow_listing_id')
@@ -68,6 +73,11 @@ function createSupabaseSyncStore(
       if (membersRes.error) {
         throw new Error(`Failed to load members: ${membersRes.error.message}`);
       }
+      if (termMembershipsRes.error) {
+        throw new Error(
+          `Failed to load term memberships: ${termMembershipsRes.error.message}`,
+        );
+      }
       if (competitionsRes.error) {
         throw new Error(
           `Failed to load competitions: ${competitionsRes.error.message}`,
@@ -86,6 +96,8 @@ function createSupabaseSyncStore(
           start_date?: string | null;
         }>,
         members: (membersRes.data ?? []) as MemberLookupRow[],
+        termMemberships: (termMembershipsRes.data ??
+          []) as TermMembershipLookupRow[],
         activeCompetitions: (competitionsRes.data ?? []) as Array<
           ActiveCompetitionRule & { term_id: string }
         >,
@@ -136,6 +148,19 @@ function createSupabaseSyncStore(
             `Failed to update competition payment status: ${error.message}`,
           );
         }
+      }
+    },
+
+    async markDueFlowSyncCompleted(syncedAtIso: string) {
+      const { error } = await adminClient
+        .from('settings')
+        .update({ last_dueflow_sync_at: syncedAtIso })
+        .eq('id', 1);
+
+      if (error) {
+        throw new Error(
+          `Failed to update last_dueflow_sync_at: ${error.message}`,
+        );
       }
     },
   };

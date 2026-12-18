@@ -1,5 +1,41 @@
-import type { CurrentTermMembership } from '../types/database';
+import type {
+  CurrentTermMembership,
+  DuesSource,
+  DuesStatus,
+} from '../types/database';
 import { normalizeUncEmail } from './email';
+
+export const DUES_SOURCE_OPTIONS: readonly DuesSource[] = [
+  'dueflow',
+  'full_year',
+  'exec',
+  'manual',
+];
+
+export const DUES_SOURCE_LABELS: Record<DuesSource, string> = {
+  dueflow: 'DueFlow',
+  full_year: 'Full Year',
+  exec: 'Exec',
+  manual: 'Manual',
+};
+
+export interface ManualMemberInput {
+  name: string;
+  unc_email: string;
+  dse_status?: string;
+  dues_status?: DuesStatus;
+  dues_source?: DuesSource | null;
+}
+
+export interface NormalizedManualMemberPayload {
+  name: string;
+  unc_email: string;
+  dse_status: string;
+  dues_status: DuesStatus;
+  dues_source: DuesSource | null;
+}
+
+const MANUAL_EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export type RosterFilterPreset =
   | 'all'
@@ -315,5 +351,48 @@ export function formatMemberEmailsForBcc(
     emails,
     text: emails.join(', '),
     count: emails.length,
+  };
+}
+
+/**
+ * Formats a member's `dues_source` into a human-readable officer label.
+ */
+export function getDuesSourceLabel(source: DuesSource | null): string {
+  if (!source) {
+    return 'Unspecified';
+  }
+  return DUES_SOURCE_LABELS[source] ?? source;
+}
+
+/**
+ * Validates and normalizes officer manual member input (`@email/@ad/@live.unc.edu -> @unc.edu`).
+ */
+export function prepareManualMemberInput(
+  input: ManualMemberInput,
+): NormalizedManualMemberPayload {
+  const name = input.name.replace(/\s+/g, ' ').trim();
+  if (!name) {
+    throw new Error('Member name is required.');
+  }
+
+  const normalizedEmail = normalizeUncEmail(input.unc_email);
+  if (
+    !MANUAL_EMAIL_REGEX.test(normalizedEmail) ||
+    !normalizedEmail.endsWith('@unc.edu')
+  ) {
+    throw new Error('Please enter a valid @unc.edu email address.');
+  }
+
+  const dseStatus = input.dse_status?.trim() || 'not_present';
+  const duesStatus: DuesStatus = input.dues_status ?? 'unpaid';
+  const duesSource: DuesSource | null =
+    duesStatus === 'paid' ? (input.dues_source ?? 'manual') : null;
+
+  return {
+    name,
+    unc_email: normalizedEmail,
+    dse_status: dseStatus,
+    dues_status: duesStatus,
+    dues_source: duesSource,
   };
 }

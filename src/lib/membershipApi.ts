@@ -15,14 +15,20 @@ import type {
   CompetitionPaymentStatus,
   CurrentTermMembership,
   DuesPlan,
+  DuesSource,
   DuesStatus,
   ImportLog,
+  InviteChannel,
   PlanType,
   StoreItem,
   StoreItemCategory,
   Term,
   UnmatchedPayment,
 } from '../types/database';
+import {
+  prepareManualMemberInput,
+  type ManualMemberInput,
+} from './dashboardMetrics';
 import { normalizeUncEmail } from './email';
 import { requireSupabase } from './supabase';
 
@@ -156,13 +162,15 @@ export async function fetchDashboardData(): Promise<DashboardData> {
   ] = await Promise.all([
     supabase
       .from('settings')
-      .select('id, active_term_id, dues_required')
+      .select(
+        'id, active_term_id, dues_required, last_dse_import_at, last_dueflow_sync_at',
+      )
       .eq('id', 1)
       .single(),
     supabase
       .from('current_term_memberships')
       .select(
-        'id, unc_email, name, payment_emails, member_created_at, term_id, dse_status, dues_status, plan_type, amount_paid, last_dse_sync, dues_required, is_active',
+        'id, unc_email, name, payment_emails, member_created_at, term_id, dse_status, dues_status, dues_source, plan_type, amount_paid, last_dse_sync, dues_required, is_active, groupme_invited, teamreach_invited',
       )
       .order('name', { ascending: true }),
     supabase
@@ -303,16 +311,93 @@ export async function updateMemberDuesStatus(
   uncEmail: string,
   termId: string,
   duesStatus: DuesStatus,
+  duesSource?: DuesSource | null,
 ): Promise<void> {
   const supabase = requireSupabase();
+  const nextSource: DuesSource | null =
+    duesStatus === 'paid' ? (duesSource ?? 'manual') : null;
+
   const { error } = await supabase
     .from('term_memberships')
-    .update({ dues_status: duesStatus })
+    .update({ dues_status: duesStatus, dues_source: nextSource })
     .eq('unc_email', uncEmail)
     .eq('term_id', termId);
 
   if (error) {
     throw new Error(`Failed to update dues status: ${error.message}`);
+  }
+}
+
+export async function updateMemberDuesSource(
+  uncEmail: string,
+  termId: string,
+  duesSource: DuesSource,
+): Promise<void> {
+  const supabase = requireSupabase();
+  const { error } = await supabase
+    .from('term_memberships')
+    .update({ dues_source: duesSource })
+    .eq('unc_email', uncEmail)
+    .eq('term_id', termId);
+
+  if (error) {
+    throw new Error(`Failed to update dues source: ${error.message}`);
+  }
+}
+
+export async function updateMemberInviteStatus(
+  uncEmail: string,
+  termId: string,
+  field: InviteChannel,
+  invited: boolean,
+): Promise<void> {
+  const supabase = requireSupabase();
+  const { error } = await supabase
+    .from('term_memberships')
+    .update({ [field]: invited })
+    .eq('unc_email', uncEmail)
+    .eq('term_id', termId);
+
+  if (error) {
+    throw new Error(`Failed to update invite status: ${error.message}`);
+  }
+}
+
+export async function addManualMember(
+  termId: string,
+  input: ManualMemberInput,
+): Promise<void> {
+  const payload = prepareManualMemberInput(input);
+  const supabase = requireSupabase();
+
+  const { error: memberError } = await supabase
+    .from('members')
+    .upsert(
+      { unc_email: payload.unc_email, name: payload.name },
+      { onConflict: 'unc_email' },
+    );
+
+  if (memberError) {
+    throw new Error(`Failed to save member profile: ${memberError.message}`);
+  }
+
+  const { error: membershipError } = await supabase
+    .from('term_memberships')
+    .upsert(
+      {
+        unc_email: payload.unc_email,
+        term_id: termId,
+        dse_status: payload.dse_status,
+        dues_status: payload.dues_status,
+        dues_source: payload.dues_source,
+      },
+      { onConflict: 'unc_email,term_id' },
+    );
+
+  if (membershipError) {
+    throw new Error(
+      `Failed to save term membership: ${membershipError.message}`,
+    );
   }
 }
 
@@ -443,16 +528,27 @@ export async function importDseRoster(
     }
   }
 
-  // 4. Record import summary in audit log
-  const { error: logError } = await supabase.from('import_logs').insert({
-    records_processed: parseResult.records.length,
-    new_members: diff.toInsert.length,
-    updated_members: diff.toUpdate.length,
-    status_changes: diff.statusChanges.length,
-  });
+  // 4. Record import summary in audit log and stamp settings.last_dse_import_at
+  const [{ error: logError }, { error: settingsSyncError }] = await Promise.all([
+    supabase.from('import_logs').insert({
+      records_processed: parseResult.records.length,
+      new_members: diff.toInsert.length,
+      updated_members: diff.toUpdate.length,
+      status_changes: diff.statusChanges.length,
+    }),
+    supabase
+      .from('settings')
+      .update({ last_dse_import_at: syncTimestamp })
+      .eq('id', 1),
+  ]);
 
   if (logError) {
     throw new Error(`Failed to write import log: ${logError.message}`);
+  }
+  if (settingsSyncError) {
+    throw new Error(
+      `Failed to update last DSE import timestamp: ${settingsSyncError.message}`,
+    );
   }
 
   return {
@@ -528,13 +624,15 @@ export async function resolveUnmatchedPayment(
     }
   }
 
-  // 2. Mark member's current term dues as paid
+  // 2. Mark member's current term dues as paid from DueFlow
   const membershipUpdate: {
     dues_status: 'paid';
+    dues_source: DuesSource;
     plan_type?: 'semester' | 'annual';
     amount_paid?: number;
   } = {
     dues_status: 'paid',
+    dues_source: 'dueflow',
   };
   if (payment.plan_type) {
     membershipUpdate.plan_type = payment.plan_type;

@@ -23,8 +23,10 @@ export {
   DUEFLOW_STORE_ORDERS_URL,
   fetchPaginatedDueFlowEndpoint,
   runDueFlowSync,
+  type DuesSource,
   type DueFlowSyncResult,
   type DueFlowSyncState,
   type DueFlowSyncStore,
+  type TermMembershipLookupRow,
   type TermMembershipUpsertRow,
 } from '../../supabase/functions/sync-dueflow/syncRunner';

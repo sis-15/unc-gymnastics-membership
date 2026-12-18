@@ -8,16 +8,27 @@ import {
   type MemberLookupRow,
   type UnmatchedDueFlowPayment,
 } from './dueflow.ts';
+import { normalizeUncEmail } from './email.ts';
 
 export const DUEFLOW_PAYMENTS_URL = 'https://api.dueflow.co/v1/payments';
 export const DUEFLOW_STORE_ORDERS_URL = 'https://api.dueflow.co/v1/store/orders';
 export const DUEFLOW_MEMBERS_URL = 'https://api.dueflow.co/v1/members';
 const MAX_PAGES = 50;
 
+export type DuesSource = 'dueflow' | 'full_year' | 'exec' | 'manual';
+
+export interface TermMembershipLookupRow {
+  unc_email: string;
+  term_id: string;
+  dues_status: string;
+  dues_source?: DuesSource | null;
+}
+
 export interface TermMembershipUpsertRow {
   unc_email: string;
   term_id: string;
   dues_status: 'paid';
+  dues_source: DuesSource | null;
   plan_type: DueFlowPlanType | null;
   amount_paid: number | null;
 }
@@ -26,6 +37,7 @@ export interface DueFlowSyncState {
   activeTermId: string;
   terms: Array<{ id: string; start_date?: string | null }>;
   members: MemberLookupRow[];
+  termMemberships?: TermMembershipLookupRow[];
   activeCompetitions: Array<ActiveCompetitionRule & { term_id: string }>;
   competitionMembers: CompetitionRosterLookupRow[];
 }
@@ -35,6 +47,7 @@ export interface DueFlowSyncStore {
   upsertTermMemberships(rows: TermMembershipUpsertRow[]): Promise<void>;
   upsertUnmatchedPayments(rows: UnmatchedDueFlowPayment[]): Promise<void>;
   upgradeCompetitionMembers(updates: CompetitionPaymentUpgrade[]): Promise<void>;
+  markDueFlowSyncCompleted(syncedAtIso: string): Promise<void>;
 }
 
 export interface DueFlowSyncResult {
@@ -178,6 +191,14 @@ export async function runDueFlowSync(
     },
   );
 
+  const existingMembershipMap = new Map<string, TermMembershipLookupRow>();
+  for (const row of state.termMemberships ?? []) {
+    const email = normalizeUncEmail(row.unc_email);
+    if (email) {
+      existingMembershipMap.set(`${email}::${row.term_id}`, row);
+    }
+  }
+
   // Deduplicate by (unc_email, term_id) so Postgres upsert never hits a row twice
   const termUpsertMap = new Map<string, TermMembershipUpsertRow>();
   for (const matchItem of reconciled.matched) {
@@ -191,11 +212,19 @@ export async function runDueFlowSync(
     }
 
     for (const termId of targetTerms) {
+      const lookupKey = `${normalizeUncEmail(matchItem.unc_email)}::${termId}`;
+      const existing = existingMembershipMap.get(lookupKey);
+      const duesSource: DuesSource | null =
+        existing?.dues_status === 'paid'
+          ? (existing.dues_source ?? null)
+          : 'dueflow';
+
       const key = `${matchItem.unc_email}::${termId}`;
       termUpsertMap.set(key, {
         unc_email: matchItem.unc_email,
         term_id: termId,
         dues_status: 'paid',
+        dues_source: duesSource,
         plan_type: matchItem.payment.plan_type,
         amount_paid: matchItem.payment.amount_paid,
       });
@@ -221,6 +250,8 @@ export async function runDueFlowSync(
   if (reconciled.competitionUpdates.length > 0) {
     await store.upgradeCompetitionMembers(reconciled.competitionUpdates);
   }
+
+  await store.markDueFlowSyncCompleted(new Date().toISOString());
 
   return {
     processed: reconciled.processed,

@@ -40,12 +40,18 @@ CREATE TABLE IF NOT EXISTS public.term_memberships (
   term_id TEXT NOT NULL REFERENCES public.terms (id) ON DELETE RESTRICT ON UPDATE CASCADE,
   dse_status TEXT NOT NULL DEFAULT 'not_present',
   dues_status TEXT NOT NULL DEFAULT 'unpaid',
+  dues_source TEXT,
   plan_type TEXT,
   amount_paid NUMERIC(10, 2),
   last_dse_sync TIMESTAMPTZ,
+  groupme_invited BOOLEAN NOT NULL DEFAULT false,
+  teamreach_invited BOOLEAN NOT NULL DEFAULT false,
   CONSTRAINT term_memberships_unique_member_term UNIQUE (unc_email, term_id),
   CONSTRAINT term_memberships_dues_status_check CHECK (
     dues_status IN ('unpaid', 'paid', 'exempt')
+  ),
+  CONSTRAINT term_memberships_dues_source_check CHECK (
+    dues_source IS NULL OR dues_source IN ('dueflow', 'full_year', 'exec', 'manual')
   ),
   CONSTRAINT term_memberships_plan_type_check CHECK (
     plan_type IS NULL OR plan_type IN ('semester', 'annual')
@@ -54,6 +60,15 @@ CREATE TABLE IF NOT EXISTS public.term_memberships (
     amount_paid IS NULL OR amount_paid >= 0
   )
 );
+
+ALTER TABLE public.term_memberships ADD COLUMN IF NOT EXISTS dues_source TEXT;
+ALTER TABLE public.term_memberships DROP CONSTRAINT IF EXISTS term_memberships_dues_source_check;
+ALTER TABLE public.term_memberships
+  ADD CONSTRAINT term_memberships_dues_source_check CHECK (
+    dues_source IS NULL OR dues_source IN ('dueflow', 'full_year', 'exec', 'manual')
+  );
+ALTER TABLE public.term_memberships ADD COLUMN IF NOT EXISTS groupme_invited BOOLEAN NOT NULL DEFAULT false;
+ALTER TABLE public.term_memberships ADD COLUMN IF NOT EXISTS teamreach_invited BOOLEAN NOT NULL DEFAULT false;
 
 -- Per-term DueFlow checkout links (DueFlow is the single source of truth for pricing)
 CREATE TABLE IF NOT EXISTS public.dues_plans (
@@ -83,7 +98,24 @@ CREATE TABLE IF NOT EXISTS public.settings (
   id INT PRIMARY KEY DEFAULT 1,
   active_term_id TEXT NOT NULL REFERENCES public.terms (id) ON DELETE RESTRICT ON UPDATE CASCADE,
   dues_required BOOLEAN NOT NULL DEFAULT false,
+  last_dse_import_at TIMESTAMPTZ,
+  last_dueflow_sync_at TIMESTAMPTZ,
   CONSTRAINT settings_single_row CHECK (id = 1)
+);
+
+ALTER TABLE public.settings ADD COLUMN IF NOT EXISTS last_dse_import_at TIMESTAMPTZ;
+ALTER TABLE public.settings ADD COLUMN IF NOT EXISTS last_dueflow_sync_at TIMESTAMPTZ;
+
+-- Append-only trigger-backed audit log for term_memberships changes
+CREATE TABLE IF NOT EXISTS public.member_audit_log (
+  id BIGSERIAL PRIMARY KEY,
+  unc_email TEXT NOT NULL,
+  term_id TEXT NOT NULL,
+  action TEXT NOT NULL CHECK (action IN ('INSERT', 'UPDATE', 'DELETE')),
+  changed_by TEXT NOT NULL,
+  old_data JSONB,
+  new_data JSONB,
+  changed_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
 -- Audit log for DSE copy/paste imports
@@ -214,6 +246,9 @@ CREATE INDEX IF NOT EXISTS idx_competition_members_email
 CREATE INDEX IF NOT EXISTS idx_import_logs_created_at
   ON public.import_logs (created_at DESC);
 
+CREATE INDEX IF NOT EXISTS idx_member_audit_log_lookup
+  ON public.member_audit_log (term_id, unc_email, changed_at DESC);
+
 CREATE INDEX IF NOT EXISTS idx_unmatched_payments_unresolved
   ON public.unmatched_payments (paid_at DESC)
   WHERE resolved_member_email IS NULL;
@@ -257,7 +292,10 @@ SELECT
   (
     tm.dse_status = 'Approved-Active'
     AND (tm.dues_status = 'paid' OR s.dues_required = false)
-  ) AS is_active
+  ) AS is_active,
+  tm.dues_source,
+  tm.groupme_invited,
+  tm.teamreach_invited
 FROM public.term_memberships AS tm
 JOIN public.members AS m
   ON m.unc_email = tm.unc_email
@@ -319,7 +357,7 @@ BEGIN
     tm.dues_status,
     (
       tm.dse_status = 'Approved-Active'
-      AND (tm.dues_status = 'paid' OR COALESCE(v_dues_required, false) = false)
+      AND (tm.dues_status IN ('paid', 'exempt') OR COALESCE(v_dues_required, false) = false)
     )
   INTO v_dse_status, v_dues_status, v_is_active
   FROM public.term_memberships AS tm
@@ -360,6 +398,68 @@ $$;
 REVOKE ALL ON FUNCTION public.check_in_status(TEXT) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.check_in_status(TEXT) TO anon, authenticated;
 
+-- Trigger function to capture append-only member_audit_log rows
+CREATE OR REPLACE FUNCTION public.log_term_membership_audit()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_changed_by TEXT := COALESCE(
+    NULLIF(auth.jwt() ->> 'email', ''),
+    CASE WHEN auth.role() = 'service_role' THEN 'sync-dueflow' ELSE 'system' END
+  );
+  v_old_json JSONB;
+  v_new_json JSONB;
+BEGIN
+  IF TG_OP = 'INSERT' THEN
+    INSERT INTO public.member_audit_log (
+      unc_email, term_id, action, changed_by, old_data, new_data
+    )
+    VALUES (
+      NEW.unc_email, NEW.term_id, 'INSERT', v_changed_by, NULL, to_jsonb(NEW)
+    );
+    RETURN NEW;
+  ELSIF TG_OP = 'UPDATE' THEN
+    v_old_json := to_jsonb(OLD);
+    v_new_json := to_jsonb(NEW);
+
+    IF (v_old_json - 'last_dse_sync' - 'updated_at')
+       IS NOT DISTINCT FROM
+       (v_new_json - 'last_dse_sync' - 'updated_at') THEN
+      RETURN NEW;
+    END IF;
+
+    INSERT INTO public.member_audit_log (
+      unc_email, term_id, action, changed_by, old_data, new_data
+    )
+    VALUES (
+      NEW.unc_email, NEW.term_id, 'UPDATE', v_changed_by, v_old_json, v_new_json
+    );
+    RETURN NEW;
+  ELSIF TG_OP = 'DELETE' THEN
+    INSERT INTO public.member_audit_log (
+      unc_email, term_id, action, changed_by, old_data, new_data
+    )
+    VALUES (
+      OLD.unc_email, OLD.term_id, 'DELETE', v_changed_by, to_jsonb(OLD), NULL
+    );
+    RETURN OLD;
+  END IF;
+
+  RETURN NULL;
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.log_term_membership_audit() FROM PUBLIC;
+
+DROP TRIGGER IF EXISTS trg_term_memberships_audit ON public.term_memberships;
+CREATE TRIGGER trg_term_memberships_audit
+  AFTER INSERT OR UPDATE OR DELETE ON public.term_memberships
+  FOR EACH ROW
+  EXECUTE FUNCTION public.log_term_membership_audit();
+
 -- ============================================================================
 -- 5. ROW LEVEL SECURITY (RLS) & GRANTS
 -- ============================================================================
@@ -374,6 +474,7 @@ ALTER TABLE public.unmatched_payments ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.store_items ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.competitions ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.competition_members ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.member_audit_log ENABLE ROW LEVEL SECURITY;
 
 -- Authenticated officers: full read/write on all tables
 DROP POLICY IF EXISTS "Authenticated users full access on members" ON public.members;
@@ -456,6 +557,17 @@ CREATE POLICY "Authenticated users full access on competition_members"
   USING (true)
   WITH CHECK (true);
 
+-- Audit log is append-only via trigger: authenticated officers may SELECT only
+DROP POLICY IF EXISTS "Authenticated users can read member_audit_log" ON public.member_audit_log;
+CREATE POLICY "Authenticated users can read member_audit_log"
+  ON public.member_audit_log
+  FOR SELECT
+  TO authenticated
+  USING (true);
+
+REVOKE ALL ON public.member_audit_log FROM anon;
+REVOKE ALL ON public.member_audit_log FROM authenticated;
+
 -- Public member landing page: anon may only read non-PII settings, terms,
 -- active dues_plans, and active store_items
 DROP POLICY IF EXISTS "Anon users can read settings" ON public.settings;
@@ -507,6 +619,7 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON
 TO authenticated;
 
 GRANT SELECT ON public.current_term_memberships TO authenticated;
+GRANT SELECT ON public.member_audit_log TO authenticated;
 GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO authenticated;
 
 GRANT USAGE ON SCHEMA public TO service_role;
@@ -523,5 +636,6 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON
   public.competition_members
 TO service_role;
 
+GRANT SELECT, INSERT ON public.member_audit_log TO service_role;
 GRANT SELECT ON public.current_term_memberships TO service_role;
 GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO service_role;

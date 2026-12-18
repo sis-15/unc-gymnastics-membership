@@ -6,8 +6,10 @@ import {
   filterMembers,
   filterMembersByPreset,
   formatMemberEmailsForBcc,
+  getDuesSourceLabel,
   getExceptionBadges,
   getNextSortConfig,
+  prepareManualMemberInput,
   sortMembers,
 } from './dashboardMetrics';
 
@@ -23,11 +25,14 @@ function makeMember(
     term_id: '2027-SPRING',
     dse_status: 'Approved-Active',
     dues_status: 'paid',
+    dues_source: null,
     plan_type: null,
     amount_paid: null,
     last_dse_sync: '2026-12-10T00:00:00Z',
     dues_required: true,
     is_active: true,
+    groupme_invited: false,
+    teamreach_invited: false,
     ...overrides,
   };
 }
@@ -291,5 +296,67 @@ describe('dashboardMetrics', () => {
       text: '',
       count: 0,
     });
+  });
+
+  it('formats dues_source labels cleanly', () => {
+    expect(getDuesSourceLabel('dueflow')).toBe('DueFlow');
+    expect(getDuesSourceLabel('full_year')).toBe('Full Year');
+    expect(getDuesSourceLabel('exec')).toBe('Exec');
+    expect(getDuesSourceLabel('manual')).toBe('Manual');
+    expect(getDuesSourceLabel(null)).toBe('Unspecified');
+  });
+
+  it('validates and normalizes manual member add inputs (@email/@ad/@live -> @unc.edu)', () => {
+    expect(
+      prepareManualMemberInput({
+        name: '  Jane   Doe  ',
+        unc_email: '  Jane.Doe@email.unc.edu ',
+      }),
+    ).toEqual({
+      name: 'Jane Doe',
+      unc_email: 'jane.doe@unc.edu',
+      dse_status: 'not_present',
+      dues_status: 'unpaid',
+      dues_source: null,
+    });
+
+    expect(
+      prepareManualMemberInput({
+        name: 'Alex Tarheel',
+        unc_email: 'alex@ad.unc.edu',
+        dse_status: 'Approved-Active',
+        dues_status: 'paid',
+        dues_source: 'full_year',
+      }),
+    ).toEqual({
+      name: 'Alex Tarheel',
+      unc_email: 'alex@unc.edu',
+      dse_status: 'Approved-Active',
+      dues_status: 'paid',
+      dues_source: 'full_year',
+    });
+
+    expect(
+      prepareManualMemberInput({
+        name: 'Sam Heel',
+        unc_email: 'sam@live.unc.edu',
+        dues_status: 'exempt',
+        dues_source: 'exec',
+      }),
+    ).toEqual({
+      name: 'Sam Heel',
+      unc_email: 'sam@unc.edu',
+      dse_status: 'not_present',
+      dues_status: 'exempt',
+      dues_source: null,
+    });
+
+    expect(() =>
+      prepareManualMemberInput({ name: '   ', unc_email: 'jane@unc.edu' }),
+    ).toThrow('Member name is required.');
+
+    expect(() =>
+      prepareManualMemberInput({ name: 'Jane', unc_email: 'jane@gmail.com' }),
+    ).toThrow('Please enter a valid @unc.edu email address.');
   });
 });

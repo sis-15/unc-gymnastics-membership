@@ -6,12 +6,14 @@ import {
   filterMembersByPreset,
   getNextSortConfig,
   sortMembers,
+  type ManualMemberInput,
   type RosterFilterPreset,
   type RosterSortConfig,
   type RosterSortField,
 } from '../lib/dashboardMetrics';
 import {
   addCompetitionMember,
+  addManualMember,
   addMemberPaymentEmail,
   createCompetition,
   createDuesPlan,
@@ -31,7 +33,9 @@ import {
   updateCompetitionMember,
   updateDuesPlan,
   updateDuesRequired,
+  updateMemberDuesSource,
   updateMemberDuesStatus,
+  updateMemberInviteStatus,
   updateStoreItem,
   updateTerm,
   type CompetitionInput,
@@ -47,9 +51,12 @@ import { requireSupabase } from '../lib/supabase';
 import type {
   CompetitionPaymentStatus,
   CurrentTermMembership,
+  DuesSource,
   DuesStatus,
+  InviteChannel,
   UnmatchedPayment,
 } from '../types/database';
+import { AddMemberModal } from './AddMemberModal';
 import { ChangelogModal } from './ChangelogModal';
 import { CompetitionsPanel } from './CompetitionsPanel';
 import { DseImportPanel } from './DseImportPanel';
@@ -114,6 +121,7 @@ export function OfficerDashboard({
     direction: 'asc',
   });
   const [changelogOpen, setChangelogOpen] = useState(false);
+  const [addMemberOpen, setAddMemberOpen] = useState(false);
 
   const loadData = useCallback(async () => {
     setErrorMessage(null);
@@ -234,6 +242,7 @@ export function OfficerDashboard({
   async function handleUpdateDuesStatus(
     uncEmail: string,
     duesStatus: DuesStatus,
+    duesSource?: DuesSource | null,
   ) {
     if (!data) {
       return;
@@ -242,7 +251,48 @@ export function OfficerDashboard({
       uncEmail,
       data.settings.active_term_id,
       duesStatus,
+      duesSource,
     );
+    await loadData();
+  }
+
+  async function handleUpdateDuesSource(
+    uncEmail: string,
+    duesSource: DuesSource,
+  ) {
+    if (!data) {
+      return;
+    }
+    await updateMemberDuesSource(
+      uncEmail,
+      data.settings.active_term_id,
+      duesSource,
+    );
+    await loadData();
+  }
+
+  async function handleToggleInvite(
+    uncEmail: string,
+    field: InviteChannel,
+    invited: boolean,
+  ) {
+    if (!data) {
+      return;
+    }
+    await updateMemberInviteStatus(
+      uncEmail,
+      data.settings.active_term_id,
+      field,
+      invited,
+    );
+    await loadData();
+  }
+
+  async function handleAddManualMember(input: ManualMemberInput) {
+    if (!data) {
+      throw new Error('Dashboard settings have not loaded yet.');
+    }
+    await addManualMember(data.settings.active_term_id, input);
     await loadData();
   }
 
@@ -402,6 +452,9 @@ export function OfficerDashboard({
   const duesRequired = data?.settings.dues_required ?? false;
   const unmatchedPayments = data?.unmatchedPayments ?? [];
   const totalExceptions = exceptionMembers.length + unmatchedPayments.length;
+  const lastDseImportAt =
+    data?.settings.last_dse_import_at ?? data?.lastImport?.created_at ?? null;
+  const lastDueFlowSyncAt = data?.settings.last_dueflow_sync_at ?? null;
 
   return (
     <div className="dashboard-shell">
@@ -415,6 +468,18 @@ export function OfficerDashboard({
                 {data.settings.active_term_id}
               </span>
             )}
+          </div>
+          <div className="last-synced-bar tabular-cell">
+            <span>
+              <strong>Last DSE Import:</strong> {formatTimestamp(lastDseImportAt)}
+            </span>
+            <span className="sync-bar-sep" aria-hidden="true">
+              ·
+            </span>
+            <span>
+              <strong>Last DueFlow Sync:</strong>{' '}
+              {formatTimestamp(lastDueFlowSyncAt)}
+            </span>
           </div>
         </div>
 
@@ -582,15 +647,27 @@ export function OfficerDashboard({
             </button>
           </div>
 
-          {activeTab === 'all' && (
-            <input
-              type="search"
-              className="search-input"
-              value={searchQuery}
-              onChange={(event) => setSearchQuery(event.target.value)}
-              placeholder="Search by name, UNC email, or payment email…"
-              aria-label="Search members"
-            />
+          {(activeTab === 'exceptions' || activeTab === 'all') && (
+            <div className="roster-toolbar-actions">
+              {activeTab === 'all' && (
+                <input
+                  type="search"
+                  className="search-input"
+                  value={searchQuery}
+                  onChange={(event) => setSearchQuery(event.target.value)}
+                  placeholder="Search by name, UNC email, or payment email…"
+                  aria-label="Search members"
+                />
+              )}
+              <button
+                type="button"
+                className="btn btn-secondary btn-small"
+                disabled={!data}
+                onClick={() => setAddMemberOpen(true)}
+              >
+                + Add Member
+              </button>
+            </div>
           )}
         </div>
 
@@ -612,6 +689,8 @@ export function OfficerDashboard({
               sortConfig={sortConfig}
               onSortChange={handleSortChange}
               onUpdateDuesStatus={handleUpdateDuesStatus}
+              onUpdateDuesSource={handleUpdateDuesSource}
+              onToggleInvite={handleToggleInvite}
               onAddPaymentEmail={handleAddPaymentEmail}
               onRemovePaymentEmail={handleRemovePaymentEmail}
             />
@@ -657,6 +736,8 @@ export function OfficerDashboard({
             sortConfig={sortConfig}
             onSortChange={handleSortChange}
             onUpdateDuesStatus={handleUpdateDuesStatus}
+            onUpdateDuesSource={handleUpdateDuesSource}
+            onToggleInvite={handleToggleInvite}
             onAddPaymentEmail={handleAddPaymentEmail}
             onRemovePaymentEmail={handleRemovePaymentEmail}
           />
@@ -709,6 +790,13 @@ export function OfficerDashboard({
       <ChangelogModal
         isOpen={changelogOpen}
         onClose={() => setChangelogOpen(false)}
+      />
+
+      <AddMemberModal
+        isOpen={addMemberOpen}
+        activeTermId={data?.settings.active_term_id ?? ''}
+        onClose={() => setAddMemberOpen(false)}
+        onAddMember={handleAddManualMember}
       />
     </div>
   );

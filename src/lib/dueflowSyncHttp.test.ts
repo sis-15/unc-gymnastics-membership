@@ -22,6 +22,7 @@ function makeFakeStore(state: DueFlowSyncState) {
   const upsertedTerms: TermMembershipUpsertRow[] = [];
   const upsertedUnmatched: unknown[] = [];
   const upgradedCompetitions: unknown[] = [];
+  const syncedTimestamps: string[] = [];
 
   const store: DueFlowSyncStore = {
     loadSyncState: vi.fn(async () => state),
@@ -34,6 +35,9 @@ function makeFakeStore(state: DueFlowSyncState) {
     upgradeCompetitionMembers: vi.fn(async (updates) => {
       upgradedCompetitions.push(...updates);
     }),
+    markDueFlowSyncCompleted: vi.fn(async (syncedAtIso) => {
+      syncedTimestamps.push(syncedAtIso);
+    }),
   };
 
   return {
@@ -41,6 +45,7 @@ function makeFakeStore(state: DueFlowSyncState) {
     upsertedTerms,
     upsertedUnmatched,
     upgradedCompetitions,
+    syncedTimestamps,
   };
 }
 
@@ -246,6 +251,7 @@ describe('DueFlow HTTP error handling', () => {
       expect(store.upsertTermMemberships).not.toHaveBeenCalled();
       expect(store.upsertUnmatchedPayments).not.toHaveBeenCalled();
       expect(store.upgradeCompetitionMembers).not.toHaveBeenCalled();
+      expect(store.markDueFlowSyncCompleted).not.toHaveBeenCalled();
     },
   );
 });
@@ -369,8 +375,13 @@ describe('Full DueFlow sync dry-run (end-to-end with fake DB)', () => {
       return jsonResponse({}, 404);
     });
 
-    const { store, upsertedTerms, upsertedUnmatched, upgradedCompetitions } =
-      makeFakeStore(BASE_STATE);
+    const {
+      store,
+      upsertedTerms,
+      upsertedUnmatched,
+      upgradedCompetitions,
+      syncedTimestamps,
+    } = makeFakeStore(BASE_STATE);
 
     const summary = await runDueFlowSync(store, 'tok_live_test', fetchStub);
 
@@ -388,6 +399,7 @@ describe('Full DueFlow sync dry-run (end-to-end with fake DB)', () => {
         unc_email: 'sam.heel@unc.edu',
         term_id: '2027-SPRING',
         dues_status: 'paid',
+        dues_source: 'dueflow',
         plan_type: 'semester',
         amount_paid: 45,
       },
@@ -395,10 +407,14 @@ describe('Full DueFlow sync dry-run (end-to-end with fake DB)', () => {
         unc_email: 'jane.doe@unc.edu',
         term_id: '2027-SPRING',
         dues_status: 'paid',
+        dues_source: 'dueflow',
         plan_type: 'semester',
         amount_paid: 45,
       },
     ]);
+
+    expect(syncedTimestamps).toHaveLength(1);
+    expect(Number.isNaN(Date.parse(syncedTimestamps[0]))).toBe(false);
 
     expect(upsertedUnmatched).toEqual([
       {
@@ -418,5 +434,76 @@ describe('Full DueFlow sync dry-run (end-to-end with fake DB)', () => {
         amount_paid: 35,
       },
     ]);
+  });
+
+  it('preserves existing dues_source on already-paid rows while setting dues_source = dueflow for unpaid upgrades', async () => {
+    const fetchStub = vi.fn(async (input: RequestInfo | URL) => {
+      const url = new URL(String(input));
+      if (url.pathname === '/v1/payments') {
+        return jsonResponse({
+          data: [
+            {
+              id: 'pay_exec_already_paid',
+              status: 'paid',
+              amount: '45.00',
+              paidAt: '2027-01-15T12:00:00Z',
+              payer_email: 'jane.doe@unc.edu',
+              description: 'Semester Dues',
+            },
+            {
+              id: 'pay_unpaid_upgrade',
+              status: 'paid',
+              amount: '45.00',
+              paidAt: '2027-01-16T12:00:00Z',
+              payer_email: 'sam.heel@unc.edu',
+              description: 'Semester Dues',
+            },
+          ],
+          hasMore: false,
+          nextCursor: null,
+        });
+      }
+      return jsonResponse({ data: [], hasMore: false, nextCursor: null });
+    });
+
+    const { store, upsertedTerms, syncedTimestamps } = makeFakeStore({
+      ...BASE_STATE,
+      termMemberships: [
+        {
+          unc_email: 'jane.doe@unc.edu',
+          term_id: '2027-SPRING',
+          dues_status: 'paid',
+          dues_source: 'exec',
+        },
+        {
+          unc_email: 'sam.heel@unc.edu',
+          term_id: '2027-SPRING',
+          dues_status: 'unpaid',
+          dues_source: null,
+        },
+      ],
+    });
+
+    await runDueFlowSync(store, 'tok_live_test', fetchStub);
+
+    expect(upsertedTerms).toEqual([
+      {
+        unc_email: 'jane.doe@unc.edu',
+        term_id: '2027-SPRING',
+        dues_status: 'paid',
+        dues_source: 'exec',
+        plan_type: 'semester',
+        amount_paid: 45,
+      },
+      {
+        unc_email: 'sam.heel@unc.edu',
+        term_id: '2027-SPRING',
+        dues_status: 'paid',
+        dues_source: 'dueflow',
+        plan_type: 'semester',
+        amount_paid: 45,
+      },
+    ]);
+    expect(syncedTimestamps).toHaveLength(1);
   });
 });
