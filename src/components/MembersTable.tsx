@@ -43,6 +43,7 @@ interface MembersTableProps {
     currentPaymentEmails: string[],
     emailToRemove: string,
   ) => Promise<void>;
+  onOpenHistory: (member: CurrentTermMembership) => void;
 }
 
 const DUES_OPTIONS: readonly DuesStatus[] = ['unpaid', 'paid', 'exempt'];
@@ -112,6 +113,7 @@ export function MembersTable({
   onToggleInvite,
   onAddPaymentEmail,
   onRemovePaymentEmail,
+  onOpenHistory,
 }: MembersTableProps) {
   const [busyEmail, setBusyEmail] = useState<string | null>(null);
   const [editingPaymentFor, setEditingPaymentFor] = useState<string | null>(
@@ -348,6 +350,7 @@ export function MembersTable({
               </th>
               <th>Invites</th>
               <th>Linked Payment Emails</th>
+              <th className="th-actions">History</th>
             </tr>
           </thead>
         <tbody>
@@ -569,6 +572,32 @@ export function MembersTable({
                       </button>
                     )}
                   </div>
+                </td>
+
+                <td className="td-actions">
+                  <button
+                    type="button"
+                    className="btn-ghost btn-history"
+                    title={`View audit history for ${member.name}`}
+                    onClick={() => onOpenHistory(member)}
+                  >
+                    <svg
+                      width="14"
+                      height="14"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="2"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      aria-hidden="true"
+                    >
+                      <path d="M3 12a9 9 0 1 0 3-6.7L3 8" />
+                      <path d="M3 3v5h5" />
+                      <path d="M12 7v5l3 2" />
+                    </svg>
+                    <span>History</span>
+                  </button>
                 </td>
               </tr>
             );

@@ -1,5 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
+  evaluateSpringRolloverGate,
+} from '../lib/adminWorkflows';
+import {
   computeDashboardSummary,
   countRosterPresets,
   filterMembers,
@@ -44,6 +47,7 @@ import {
   type DseImportSummary,
   type DueFlowSyncSummary,
   type DuesPlanInput,
+  type SpringRolloverResult,
   type StoreItemInput,
   type UpdateTermInput,
 } from '../lib/membershipApi';
@@ -60,8 +64,10 @@ import { AddMemberModal } from './AddMemberModal';
 import { ChangelogModal } from './ChangelogModal';
 import { CompetitionsPanel } from './CompetitionsPanel';
 import { DseImportPanel } from './DseImportPanel';
+import { MemberHistoryDrawer } from './MemberHistoryDrawer';
 import { MembersTable } from './MembersTable';
 import { MerchPanel } from './MerchPanel';
+import { SpringRolloverModal } from './SpringRolloverModal';
 import { TermsAndLinksPanel } from './TermsAndLinksPanel';
 import { ThemeToggle } from './ThemeToggle';
 import { UnmatchedPaymentsPanel } from './UnmatchedPaymentsPanel';
@@ -122,6 +128,13 @@ export function OfficerDashboard({
   });
   const [changelogOpen, setChangelogOpen] = useState(false);
   const [addMemberOpen, setAddMemberOpen] = useState(false);
+  const [historyMemberEmail, setHistoryMemberEmail] = useState<string | null>(
+    null,
+  );
+  const [rolloverOpen, setRolloverOpen] = useState(false);
+  const [rolloverSummary, setRolloverSummary] = useState<
+    (SpringRolloverResult & { fallTermId: string; springTermId: string }) | null
+  >(null);
 
   const loadData = useCallback(async () => {
     setErrorMessage(null);
@@ -200,8 +213,42 @@ export function OfficerDashboard({
     [searchFilteredMembers, activePreset, sortConfig],
   );
 
+  const rolloverGate = useMemo(
+    () =>
+      data
+        ? evaluateSpringRolloverGate(
+            data.settings.active_term_id,
+            data.terms,
+          )
+        : {
+            allowed: false,
+            reason: 'Loading terms…',
+            springTerm: null,
+            fallTerm: null,
+          },
+    [data],
+  );
+
+  const historyMember = useMemo(
+    () =>
+      historyMemberEmail && data
+        ? (data.members.find((m) => m.unc_email === historyMemberEmail) ?? null)
+        : null,
+    [historyMemberEmail, data],
+  );
+
   function handleSortChange(field: RosterSortField) {
     setSortConfig((current) => getNextSortConfig(current, field));
+  }
+
+  async function handleRolloverCompleted(
+    summaryResult: SpringRolloverResult & {
+      fallTermId: string;
+      springTermId: string;
+    },
+  ) {
+    setRolloverSummary(summaryResult);
+    await loadData();
   }
 
   async function handleToggleDuesRequired() {
@@ -506,6 +553,18 @@ export function OfficerDashboard({
             {syncingDueFlow ? 'Syncing DueFlow…' : 'Sync DueFlow'}
           </button>
 
+          <span className="tooltip-wrap" title={rolloverGate.reason}>
+            <button
+              type="button"
+              className="btn btn-secondary"
+              disabled={!rolloverGate.allowed || !data}
+              title={rolloverGate.reason}
+              onClick={() => setRolloverOpen(true)}
+            >
+              Spring Rollover
+            </button>
+          </span>
+
           <button
             type="button"
             className="btn btn-secondary"
@@ -549,6 +608,28 @@ export function OfficerDashboard({
               type="button"
               className="btn-link btn-small-link"
               onClick={() => setDueFlowSummary(null)}
+            >
+              Dismiss
+            </button>
+          </div>
+        </div>
+      )}
+
+      {rolloverSummary && (
+        <div className="alert alert-success" role="status">
+          <div className="alert-row">
+            <span>
+              <strong>
+                Spring rollover complete ({rolloverSummary.fallTermId} →{' '}
+                {rolloverSummary.springTermId}):
+              </strong>{' '}
+              Created {rolloverSummary.created} · Upgraded{' '}
+              {rolloverSummary.upgraded} · Skipped {rolloverSummary.skipped}
+            </span>
+            <button
+              type="button"
+              className="btn-link btn-small-link"
+              onClick={() => setRolloverSummary(null)}
             >
               Dismiss
             </button>
@@ -693,6 +774,7 @@ export function OfficerDashboard({
               onToggleInvite={handleToggleInvite}
               onAddPaymentEmail={handleAddPaymentEmail}
               onRemovePaymentEmail={handleRemovePaymentEmail}
+              onOpenHistory={(member) => setHistoryMemberEmail(member.unc_email)}
             />
           </>
         ) : activeTab === 'all' ? (
@@ -740,6 +822,7 @@ export function OfficerDashboard({
             onToggleInvite={handleToggleInvite}
             onAddPaymentEmail={handleAddPaymentEmail}
             onRemovePaymentEmail={handleRemovePaymentEmail}
+            onOpenHistory={(member) => setHistoryMemberEmail(member.unc_email)}
           />
         ) : activeTab === 'terms' ? (
           <TermsAndLinksPanel
@@ -798,6 +881,26 @@ export function OfficerDashboard({
         onClose={() => setAddMemberOpen(false)}
         onAddMember={handleAddManualMember}
       />
+
+      {historyMember && (
+        <MemberHistoryDrawer
+          key={historyMember.unc_email}
+          member={historyMember}
+          activeTermId={data?.settings.active_term_id ?? ''}
+          onClose={() => setHistoryMemberEmail(null)}
+          onReverted={loadData}
+        />
+      )}
+
+      {rolloverOpen && rolloverGate.fallTerm && rolloverGate.springTerm && (
+        <SpringRolloverModal
+          fallTerm={rolloverGate.fallTerm}
+          springTerm={rolloverGate.springTerm}
+          clubMembers={data?.clubMembers ?? []}
+          onClose={() => setRolloverOpen(false)}
+          onCompleted={handleRolloverCompleted}
+        />
+      )}
     </div>
   );
 }

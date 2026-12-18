@@ -70,6 +70,17 @@ export interface ImportLog {
   status_changes: number;
 }
 
+export interface MemberAuditLogEntry {
+  id: number;
+  unc_email: string;
+  term_id: string;
+  action: 'INSERT' | 'UPDATE' | 'DELETE';
+  changed_by: string;
+  old_data: Record<string, unknown> | null;
+  new_data: Record<string, unknown> | null;
+  changed_at: string;
+}
+
 export interface UnmatchedPayment {
   id: string;
   dueflow_payment_id: string;

@@ -19,12 +19,19 @@ import type {
   DuesStatus,
   ImportLog,
   InviteChannel,
+  MemberAuditLogEntry,
   PlanType,
   StoreItem,
   StoreItemCategory,
   Term,
   UnmatchedPayment,
 } from '../types/database';
+import {
+  extractRevertPayload,
+  planSpringRollover,
+  type RolloverSourceRow,
+  type SpringRolloverPlan,
+} from './adminWorkflows';
 import {
   prepareManualMemberInput,
   type ManualMemberInput,
@@ -1013,4 +1020,149 @@ export async function removeCompetitionMember(rosterId: string): Promise<void> {
   if (error) {
     throw new Error(`Failed to remove athlete from meet: ${error.message}`);
   }
+}
+
+export async function fetchMemberAuditHistory(
+  termId: string,
+  uncEmail: string,
+): Promise<MemberAuditLogEntry[]> {
+  const supabase = requireSupabase();
+  const { data, error } = await supabase
+    .from('member_audit_log')
+    .select(
+      'id, unc_email, term_id, action, changed_by, old_data, new_data, changed_at',
+    )
+    .eq('term_id', termId)
+    .eq('unc_email', uncEmail)
+    .order('changed_at', { ascending: false });
+
+  if (error) {
+    throw new Error(`Failed to load audit history: ${error.message}`);
+  }
+
+  return (data ?? []) as MemberAuditLogEntry[];
+}
+
+export async function revertMemberMembership(
+  uncEmail: string,
+  termId: string,
+  oldData: Record<string, unknown> | null,
+): Promise<void> {
+  const payload = extractRevertPayload(oldData);
+  if (!payload) {
+    throw new Error(
+      'Cannot revert: audit snapshot is missing required membership fields.',
+    );
+  }
+
+  const supabase = requireSupabase();
+  const { error } = await supabase
+    .from('term_memberships')
+    .update(payload)
+    .eq('unc_email', uncEmail)
+    .eq('term_id', termId);
+
+  if (error) {
+    throw new Error(`Failed to revert member state: ${error.message}`);
+  }
+}
+
+export interface SpringRolloverResult {
+  created: number;
+  upgraded: number;
+  skipped: number;
+}
+
+export async function previewSpringRollover(
+  fallTermId: string,
+  springTermId: string,
+  clubMembers: readonly ClubMemberOption[],
+): Promise<SpringRolloverPlan> {
+  const supabase = requireSupabase();
+
+  const [fallRes, springRes] = await Promise.all([
+    supabase
+      .from('term_memberships')
+      .select('unc_email, dse_status, dues_status, dues_source')
+      .eq('term_id', fallTermId)
+      .or('dues_source.in.(full_year,exec),dues_status.eq.exempt'),
+    supabase
+      .from('term_memberships')
+      .select('unc_email, dse_status, dues_status, dues_source')
+      .eq('term_id', springTermId),
+  ]);
+
+  if (fallRes.error) {
+    throw new Error(`Failed to load Fall memberships: ${fallRes.error.message}`);
+  }
+  if (springRes.error) {
+    throw new Error(
+      `Failed to load Spring memberships: ${springRes.error.message}`,
+    );
+  }
+
+  const namesByEmail = new Map<string, string>();
+  for (const member of clubMembers) {
+    namesByEmail.set(normalizeUncEmail(member.unc_email), member.name);
+  }
+
+  return planSpringRollover(
+    (fallRes.data ?? []) as RolloverSourceRow[],
+    (springRes.data ?? []) as RolloverSourceRow[],
+    namesByEmail,
+  );
+}
+
+export async function executeSpringRollover(
+  springTermId: string,
+  plan: SpringRolloverPlan,
+): Promise<SpringRolloverResult> {
+  const supabase = requireSupabase();
+
+  if (plan.toCreate.length > 0) {
+    const rowsToInsert = plan.toCreate.map((item) => ({
+      unc_email: item.unc_email,
+      term_id: springTermId,
+      dse_status: item.dse_status,
+      dues_status: item.dues_status,
+      dues_source: item.dues_source,
+    }));
+
+    const { error: insertError } = await supabase
+      .from('term_memberships')
+      .upsert(rowsToInsert, {
+        onConflict: 'unc_email,term_id',
+        ignoreDuplicates: true,
+      });
+
+    if (insertError) {
+      throw new Error(
+        `Failed to create rolled-over Spring rows: ${insertError.message}`,
+      );
+    }
+  }
+
+  for (const item of plan.toUpgrade) {
+    const { error: upgradeError } = await supabase
+      .from('term_memberships')
+      .update({
+        dues_status: item.dues_status,
+        dues_source: item.dues_source,
+      })
+      .eq('unc_email', item.unc_email)
+      .eq('term_id', springTermId)
+      .eq('dues_status', 'unpaid');
+
+    if (upgradeError) {
+      throw new Error(
+        `Failed to upgrade ${item.unc_email}: ${upgradeError.message}`,
+      );
+    }
+  }
+
+  return {
+    created: plan.toCreate.length,
+    upgraded: plan.toUpgrade.length,
+    skipped: plan.toSkip.length,
+  };
 }
