@@ -1,5 +1,10 @@
 import { useMemo, useState, type FormEvent } from 'react';
 import {
+  getActiveFlagTone,
+  getCompetitionPaymentTone,
+  SEMANTIC_TONE_CLASSES,
+} from '../config/statusStyles';
+import {
   downloadCsvFile,
   getLocalDateStamp,
   serializeCompetitionRosterCsv,
@@ -419,10 +424,10 @@ export function CompetitionsPanel({
                           </label>
                         ) : (
                           <span
-                            className={`status-indicator ${
-                              meet.is_active
-                                ? 'status-active'
-                                : 'status-inactive'
+                            className={`status-pill ${
+                              SEMANTIC_TONE_CLASSES[
+                                getActiveFlagTone(meet.is_active)
+                              ]
                             }`}
                           >
                             <span className="status-dot" aria-hidden="true" />
@@ -681,24 +686,36 @@ export function CompetitionsPanel({
                         </td>
 
                         <td>
-                          <select
-                            aria-label={`Meet payment status for ${row.unc_email}`}
-                            className="dues-select"
-                            value={row.payment_status}
-                            disabled={busyKey === `status-${row.id}`}
-                            onChange={(e) =>
-                              handleStatusChange(
-                                row,
-                                e.target.value as CompetitionPaymentStatus,
-                              )
-                            }
-                          >
-                            {PAYMENT_STATUS_OPTIONS.map((option) => (
-                              <option key={option} value={option}>
-                                {option}
-                              </option>
-                            ))}
-                          </select>
+                          <div className="dues-source-row">
+                            <select
+                              aria-label={`Meet payment status for ${row.unc_email}`}
+                              className="dues-select"
+                              value={row.payment_status}
+                              disabled={busyKey === `status-${row.id}`}
+                              onChange={(e) =>
+                                handleStatusChange(
+                                  row,
+                                  e.target.value as CompetitionPaymentStatus,
+                                )
+                              }
+                            >
+                              {PAYMENT_STATUS_OPTIONS.map((option) => (
+                                <option key={option} value={option}>
+                                  {option}
+                                </option>
+                              ))}
+                            </select>
+                            <span
+                              className={`status-pill ${
+                                SEMANTIC_TONE_CLASSES[
+                                  getCompetitionPaymentTone(row.payment_status)
+                                ]
+                              }`}
+                            >
+                              <span className="status-dot" aria-hidden="true" />
+                              {row.payment_status}
+                            </span>
+                          </div>
                         </td>
 
                         <td>

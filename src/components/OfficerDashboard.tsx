@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { ROSTER_PRESET_STYLES } from '../config/statusStyles';
 import {
   evaluateSpringRolloverGate,
 } from '../lib/adminWorkflows';
@@ -70,6 +71,7 @@ import { MemberHistoryDrawer } from './MemberHistoryDrawer';
 import { MembersTable } from './MembersTable';
 import { MerchPanel } from './MerchPanel';
 import { OfficerGuideDrawer } from './OfficerGuideDrawer';
+import { SpotlightCard } from './SpotlightCard';
 import { SpringRolloverModal } from './SpringRolloverModal';
 import { TermsAndLinksPanel } from './TermsAndLinksPanel';
 import { ThemeToggle } from './ThemeToggle';
@@ -82,17 +84,13 @@ interface OfficerDashboardProps {
 
 type RosterTab = 'exceptions' | 'all' | 'terms' | 'merch' | 'competitions';
 
-const ROSTER_PRESET_OPTIONS: ReadonlyArray<{
-  id: RosterFilterPreset;
-  label: string;
-  dotClass?: string;
-}> = [
-  { id: 'all', label: 'All' },
-  { id: 'cleared', label: 'Cleared', dotClass: 'status-active' },
-  { id: 'needs_dues', label: 'Needs Dues', dotClass: 'status-info' },
-  { id: 'needs_dse', label: 'Needs DSE', dotClass: 'status-dse_incomplete' },
-  { id: 'needs_invite', label: 'Needs Invite', dotClass: 'status-not_present' },
-  { id: 'incomplete', label: 'Incomplete', dotClass: 'status-dues_unpaid' },
+const ROSTER_PRESET_ORDER: readonly RosterFilterPreset[] = [
+  'all',
+  'cleared',
+  'needs_dues',
+  'needs_dse',
+  'needs_invite',
+  'incomplete',
 ];
 
 function formatTimestamp(iso: string | null): string {
@@ -519,7 +517,7 @@ export function OfficerDashboard({
 
   return (
     <div className="dashboard-shell">
-      <header className="topbar">
+      <SpotlightCard as="header" className="topbar">
         <div className="topbar-left">
           <span className="eyebrow">UNC Club Gymnastics</span>
           <div className="title-row">
@@ -606,7 +604,7 @@ export function OfficerDashboard({
 
           <ThemeToggle />
         </div>
-      </header>
+      </SpotlightCard>
 
       {errorMessage && (
         <div className="alert alert-error" role="alert">
@@ -679,29 +677,29 @@ export function OfficerDashboard({
       )}
 
       <section className="cards-grid" aria-label="Membership summary">
-        <article className="summary-card card-active">
+        <SpotlightCard as="article" className="summary-card card-active">
           <span className="card-label">Active Members</span>
           <strong className="card-value">{summary.activeMembers}</strong>
           <span className="card-sub">
             of {summary.totalMembers} total in term
           </span>
-        </article>
+        </SpotlightCard>
 
-        <article className="summary-card">
+        <SpotlightCard as="article" className="summary-card">
           <span className="card-label">DSE Incomplete</span>
           <strong className="card-value">{summary.dseIncomplete}</strong>
           <span className="card-sub">not yet Approved-Active</span>
-        </article>
+        </SpotlightCard>
 
-        <article className="summary-card">
+        <SpotlightCard as="article" className="summary-card">
           <span className="card-label">Dues Unpaid</span>
           <strong className="card-value">{summary.duesUnpaid}</strong>
           <span className="card-sub">
             {duesRequired ? 'required for active status' : 'optional (open gym)'}
           </span>
-        </article>
+        </SpotlightCard>
 
-        <article className="summary-card">
+        <SpotlightCard as="article" className="summary-card">
           <span className="card-label">Last DSE Sync</span>
           <strong className="card-value card-value-sm">
             {formatTimestamp(data?.lastImport?.created_at ?? null)}
@@ -711,7 +709,7 @@ export function OfficerDashboard({
               ? `${data.lastImport.records_processed} records processed`
               : 'No imports recorded yet'}
           </span>
-        </article>
+        </SpotlightCard>
       </section>
 
       <DseImportPanel
@@ -719,7 +717,7 @@ export function OfficerDashboard({
         onImport={handleImport}
       />
 
-      <section className="panel">
+      <SpotlightCard as="section" className="panel">
         <div className="roster-toolbar">
           <div className="tabs" role="tablist" aria-label="Roster views">
             <button
@@ -843,27 +841,26 @@ export function OfficerDashboard({
                 role="group"
                 aria-label="Filter members by status"
               >
-                {ROSTER_PRESET_OPTIONS.map((preset) => (
-                  <button
-                    key={preset.id}
-                    type="button"
-                    aria-pressed={activePreset === preset.id}
-                    className={`tab-btn filter-chip ${
-                      activePreset === preset.id ? 'is-active' : ''
-                    }`}
-                    onClick={() => setActivePreset(preset.id)}
-                  >
-                    {preset.dotClass && (
-                      <span
-                        className={`status-dot ${preset.dotClass}`}
-                        aria-hidden="true"
-                      />
-                    )}
-                    <span>
-                      {preset.label} ({presetCounts[preset.id]})
-                    </span>
-                  </button>
-                ))}
+                {ROSTER_PRESET_ORDER.map((presetId) => {
+                  const styleMeta = ROSTER_PRESET_STYLES[presetId];
+                  return (
+                    <button
+                      key={presetId}
+                      type="button"
+                      aria-pressed={activePreset === presetId}
+                      className={`tab-btn filter-chip ${styleMeta.className} ${
+                        activePreset === presetId ? 'is-active' : ''
+                      }`}
+                      title={styleMeta.description}
+                      onClick={() => setActivePreset(presetId)}
+                    >
+                      <span className="status-dot" aria-hidden="true" />
+                      <span>
+                        {styleMeta.label} ({presetCounts[presetId]})
+                      </span>
+                    </button>
+                  );
+                })}
               </div>
             }
             sortConfig={sortConfig}
@@ -908,7 +905,7 @@ export function OfficerDashboard({
             onRemoveCompetitionMember={handleRemoveCompetitionMember}
           />
         )}
-      </section>
+      </SpotlightCard>
 
       <footer className="dashboard-footer">
         <span className="muted">UNC Club Gymnastics · Officer Dashboard</span>

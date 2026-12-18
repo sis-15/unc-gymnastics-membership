@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { SEMANTIC_TONE_CLASSES } from '../config/statusStyles';
 import type {
   CurrentTermMembership,
   UnmatchedPayment,
@@ -72,6 +73,10 @@ export function UnmatchedPaymentsPanel({
     <div className="unmatched-section">
       <div className="unmatched-header">
         <h3>Unmatched DueFlow Payments ({payments.length})</h3>
+        <span className={`status-pill ${SEMANTIC_TONE_CLASSES.rose}`}>
+          <span className="status-dot" aria-hidden="true" />
+          Needs linking
+        </span>
       </div>
 
       {linkError && (

@@ -6,6 +6,10 @@ import {
   formatChatChannelList,
 } from '../config/clubLinks';
 import {
+  getCompetitionPaymentTone,
+  SEMANTIC_TONE_CLASSES,
+} from '../config/statusStyles';
+import {
   checkInStatus,
   fetchPublicCheckInConfig,
   formatOrderDeadline,
@@ -16,6 +20,7 @@ import type {
   PublicCheckInStatusResult,
   StoreItem,
 } from '../types/database';
+import { SpotlightCard } from './SpotlightCard';
 import { ThemeToggle } from './ThemeToggle';
 
 interface MemberLandingPageProps {
@@ -168,7 +173,7 @@ export function MemberLandingPage({
   return (
     <main className="landing-shell">
       <div className="landing-container">
-        <header className="landing-hero">
+        <SpotlightCard as="header" className="landing-hero">
           <div className="card-top-row">
             <span className="eyebrow">UNC Club Gymnastics</span>
             <ThemeToggle />
@@ -177,7 +182,9 @@ export function MemberLandingPage({
 
           {isLoadingSettings && (
             <div className="hero-status">
-              <span className="status-indicator status-inactive">
+              <span
+                className={`status-indicator ${SEMANTIC_TONE_CLASSES.slate}`}
+              >
                 <span className="status-dot" aria-hidden="true" />
                 Checking dues status…
               </span>
@@ -186,7 +193,9 @@ export function MemberLandingPage({
 
           {isOpenGym && (
             <div className="hero-status">
-              <span className="status-indicator status-active">
+              <span
+                className={`status-indicator ${SEMANTIC_TONE_CLASSES.emerald}`}
+              >
                 <span className="status-dot" aria-hidden="true" />
                 Open Gym — Dues Not Required Yet
               </span>
@@ -195,7 +204,7 @@ export function MemberLandingPage({
 
           {duesRequired === true && (
             <div className="hero-status">
-              <span className="status-indicator status-info">
+              <span className={`status-indicator ${SEMANTIC_TONE_CLASSES.sky}`}>
                 <span className="status-dot" aria-hidden="true" />
                 Active Term — DSE &amp; Club Dues Required
               </span>
@@ -216,9 +225,10 @@ export function MemberLandingPage({
               at practice.
             </p>
           )}
-        </header>
+        </SpotlightCard>
 
-        <section
+        <SpotlightCard
+          as="section"
           className="checkin-lookup-card"
           aria-label="Check your eligibility status"
         >
@@ -250,7 +260,9 @@ export function MemberLandingPage({
             <div className="lookup-result">
               {!statusResult.found ? (
                 <div className="lookup-status-row">
-                  <span className="status-indicator status-dse_incomplete">
+                  <span
+                    className={`status-pill ${SEMANTIC_TONE_CLASSES.rose}`}
+                  >
                     <span className="status-dot" aria-hidden="true" />
                     Not on roster yet — complete Step 1 below
                   </span>
@@ -258,10 +270,10 @@ export function MemberLandingPage({
               ) : (
                 <div className="lookup-status-row">
                   <span
-                    className={`status-indicator ${
+                    className={`status-pill ${
                       statusResult.is_active
-                        ? 'status-active'
-                        : 'status-dues_unpaid'
+                        ? SEMANTIC_TONE_CLASSES.emerald
+                        : SEMANTIC_TONE_CLASSES.amber
                     }`}
                   >
                     <span className="status-dot" aria-hidden="true" />
@@ -292,11 +304,9 @@ export function MemberLandingPage({
                 <div className="lookup-competitions">
                   {statusResult.competitions.map((comp) => {
                     const statusClass =
-                      comp.payment_status === 'paid'
-                        ? 'status-active'
-                        : comp.payment_status === 'waived'
-                          ? 'status-info'
-                          : 'status-dues_unpaid';
+                      SEMANTIC_TONE_CLASSES[
+                        getCompetitionPaymentTone(comp.payment_status)
+                      ];
                     const statusLabel =
                       comp.payment_status === 'paid'
                         ? 'Paid'
@@ -315,7 +325,7 @@ export function MemberLandingPage({
                             <span className="muted tabular-cell">
                               {comp.event_date}
                             </span>
-                            <span className={`status-indicator ${statusClass}`}>
+                            <span className={`status-pill ${statusClass}`}>
                               <span className="status-dot" aria-hidden="true" />
                               {statusLabel}
                             </span>
@@ -340,17 +350,17 @@ export function MemberLandingPage({
               )}
             </div>
           )}
-        </section>
+        </SpotlightCard>
 
         <ol className="steps-list">
-          <li className="step-card">
+          <SpotlightCard as="li" className="step-card">
             <div className="step-badge" aria-hidden="true">
               1
             </div>
             <div className="step-body">
               <div className="step-heading">
                 <h2>Register &amp; Sign Waiver</h2>
-                <span className="status-indicator status-info">
+                <span className={`status-indicator ${SEMANTIC_TONE_CLASSES.sky}`}>
                   <span className="status-dot" aria-hidden="true" />
                   Required
                 </span>
@@ -370,9 +380,10 @@ export function MemberLandingPage({
                 </a>
               </div>
             </div>
-          </li>
+          </SpotlightCard>
 
-          <li
+          <SpotlightCard
+            as="li"
             className={`step-card ${isOpenGym ? 'step-card-optional' : ''}`}
           >
             <div className="step-badge" aria-hidden="true">
@@ -382,17 +393,23 @@ export function MemberLandingPage({
               <div className="step-heading">
                 <h2>Pay Club Dues</h2>
                 {isLoadingSettings ? (
-                  <span className="status-indicator status-inactive">
+                  <span
+                    className={`status-indicator ${SEMANTIC_TONE_CLASSES.slate}`}
+                  >
                     <span className="status-dot" aria-hidden="true" />
                     Checking…
                   </span>
                 ) : isOpenGym ? (
-                  <span className="status-indicator status-active">
+                  <span
+                    className={`status-indicator ${SEMANTIC_TONE_CLASSES.emerald}`}
+                  >
                     <span className="status-dot" aria-hidden="true" />
                     Optional · Open Gym
                   </span>
                 ) : (
-                  <span className="status-indicator status-info">
+                  <span
+                    className={`status-indicator ${SEMANTIC_TONE_CLASSES.sky}`}
+                  >
                     <span className="status-dot" aria-hidden="true" />
                     Required
                   </span>
@@ -428,16 +445,16 @@ export function MemberLandingPage({
                 ))}
               </div>
             </div>
-          </li>
+          </SpotlightCard>
 
-          <li className="step-card">
+          <SpotlightCard as="li" className="step-card">
             <div className="step-badge" aria-hidden="true">
               3
             </div>
             <div className="step-body">
               <div className="step-heading">
                 <h2>Join {formatChatChannelList(clubLinks.chatChannels)}</h2>
-                <span className="status-indicator status-info">
+                <span className={`status-indicator ${SEMANTIC_TONE_CLASSES.sky}`}>
                   <span className="status-dot" aria-hidden="true" />
                   Required
                 </span>
@@ -449,11 +466,12 @@ export function MemberLandingPage({
 
               {renderChatChannelCards(false)}
             </div>
-          </li>
+          </SpotlightCard>
         </ol>
 
         {storeItems.length > 0 && (
-          <section
+          <SpotlightCard
+            as="section"
             id="merch"
             className="store-section"
             aria-label="Merch and Leotards"
@@ -494,7 +512,7 @@ export function MemberLandingPage({
                 );
               })}
             </ul>
-          </section>
+          </SpotlightCard>
         )}
 
         <footer className="landing-footer">

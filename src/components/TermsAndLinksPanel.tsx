@@ -1,4 +1,8 @@
 import { useMemo, useState, type FormEvent } from 'react';
+import {
+  getActiveFlagTone,
+  SEMANTIC_TONE_CLASSES,
+} from '../config/statusStyles';
 import type {
   CreateTermInput,
   DuesPlanInput,
@@ -313,7 +317,9 @@ export function TermsAndLinksPanel({
 
                     <td>
                       {isActive ? (
-                        <span className="status-indicator status-active">
+                        <span
+                          className={`status-pill ${SEMANTIC_TONE_CLASSES.emerald}`}
+                        >
                           <span className="status-dot" aria-hidden="true" />
                           Active
                         </span>
@@ -571,10 +577,10 @@ export function TermsAndLinksPanel({
                           </label>
                         ) : (
                           <span
-                            className={`status-indicator ${
-                              plan.is_active
-                                ? 'status-active'
-                                : 'status-inactive'
+                            className={`status-pill ${
+                              SEMANTIC_TONE_CLASSES[
+                                getActiveFlagTone(plan.is_active)
+                              ]
                             }`}
                           >
                             <span className="status-dot" aria-hidden="true" />

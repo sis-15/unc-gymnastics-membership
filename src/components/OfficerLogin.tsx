@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { requireSupabase } from '../lib/supabase';
+import { SpotlightCard } from './SpotlightCard';
 import { ThemeToggle } from './ThemeToggle';
 
 interface OfficerLoginProps {
@@ -38,7 +39,7 @@ export function OfficerLogin({ onNavigateHome }: OfficerLoginProps) {
 
   return (
     <main className="auth-shell">
-      <div className="auth-card">
+      <SpotlightCard className="auth-card">
         <div className="auth-header">
           <div className="card-top-row">
             <span className="eyebrow">UNC Club Gymnastics</span>
@@ -99,7 +100,7 @@ export function OfficerLogin({ onNavigateHome }: OfficerLoginProps) {
             ← Back to Member Page
           </button>
         </div>
-      </div>
+      </SpotlightCard>
     </main>
   );
 }

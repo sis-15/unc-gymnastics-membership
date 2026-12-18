@@ -9,15 +9,23 @@
       (function () {
         try {
           var saved = localStorage.getItem('theme');
-          var isDark =
-            saved === 'dark' ||
-            (saved !== 'light' &&
-              window.matchMedia('(prefers-color-scheme: dark)').matches);
-          if (isDark) {
-            document.documentElement.classList.add('dark');
-            document.documentElement.style.colorScheme = 'dark';
+          var prefersDark = window.matchMedia(
+            '(prefers-color-scheme: dark)',
+          ).matches;
+          var theme =
+            saved === 'light' || saved === 'dark' || saved === 'aurora'
+              ? saved
+              : prefersDark
+                ? 'dark'
+                : 'light';
+          var root = document.documentElement;
+          root.setAttribute('data-theme', theme);
+          if (theme === 'dark' || theme === 'aurora') {
+            root.classList.add('dark');
+            root.style.colorScheme = 'dark';
           } else {
-            document.documentElement.style.colorScheme = 'light';
+            root.classList.remove('dark');
+            root.style.colorScheme = 'light';
           }
         } catch (e) {}
       })();

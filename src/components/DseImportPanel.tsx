@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import type { DseImportSummary } from '../lib/membershipApi';
+import { SpotlightCard } from './SpotlightCard';
 
 interface DseImportPanelProps {
   activeTermId: string;
@@ -40,7 +41,7 @@ export function DseImportPanel({
   }
 
   return (
-    <section className="panel">
+    <SpotlightCard as="section" className="panel">
       <div className="panel-header">
         <div>
           <h2>DSE Paste-to-Import</h2>
@@ -150,6 +151,6 @@ export function DseImportPanel({
           )}
         </div>
       )}
-    </section>
+    </SpotlightCard>
   );
 }

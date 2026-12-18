@@ -12,6 +12,7 @@ import {
   type CsvImportApplySummary,
 } from '../lib/membershipApi';
 import type { CurrentTermMembership } from '../types/database';
+import { SpotlightCard } from './SpotlightCard';
 
 interface ImportCsvModalProps {
   activeTermId: string;
@@ -172,7 +173,7 @@ export function ImportCsvModal({
         }
       }}
     >
-      <div
+      <SpotlightCard
         className="modal-dialog modal-dialog-lg"
         role="dialog"
         aria-modal="true"
@@ -448,7 +449,7 @@ export function ImportCsvModal({
             )
           )}
         </div>
-      </div>
+      </SpotlightCard>
     </div>
   );
 }

@@ -8,6 +8,7 @@ import {
   type SpringRolloverResult,
 } from '../lib/membershipApi';
 import type { Term } from '../types/database';
+import { SpotlightCard } from './SpotlightCard';
 
 interface SpringRolloverModalProps {
   fallTerm: Term;
@@ -115,7 +116,7 @@ export function SpringRolloverModal({
         }
       }}
     >
-      <div
+      <SpotlightCard
         className="modal-dialog modal-dialog-lg"
         role="dialog"
         aria-modal="true"
@@ -286,7 +287,7 @@ export function SpringRolloverModal({
             </form>
           )}
         </div>
-      </div>
+      </SpotlightCard>
     </div>
   );
 }

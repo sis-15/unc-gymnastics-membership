@@ -6,6 +6,7 @@ import {
   type ManualMemberInput,
 } from '../lib/dashboardMetrics';
 import type { DuesSource, DuesStatus } from '../types/database';
+import { SpotlightCard } from './SpotlightCard';
 
 interface AddMemberModalProps {
   isOpen: boolean;
@@ -117,7 +118,7 @@ export function AddMemberModal({
         }
       }}
     >
-      <div
+      <SpotlightCard
         className="modal-dialog modal-dialog-sm"
         role="dialog"
         aria-modal="true"
@@ -245,7 +246,7 @@ export function AddMemberModal({
             </div>
           </form>
         </div>
-      </div>
+      </SpotlightCard>
     </div>
   );
 }

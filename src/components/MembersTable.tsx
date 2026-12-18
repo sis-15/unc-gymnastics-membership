@@ -1,6 +1,14 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { clubLinks, type ChatChannelConfig } from '../config/clubLinks';
 import {
+  getDseStatusTone,
+  getDuesSourceTone,
+  getDuesStatusTone,
+  getExceptionBadgeTone,
+  getInviteStatusTone,
+  SEMANTIC_TONE_CLASSES,
+} from '../config/statusStyles';
+import {
   downloadCsvFile,
   getLocalDateStamp,
   serializeMainRosterCsv,
@@ -403,7 +411,9 @@ export function MembersTable({
                 <td>
                   <div className="status-stack">
                     {member.is_active ? (
-                      <span className="status-indicator status-active">
+                      <span
+                        className={`status-pill ${SEMANTIC_TONE_CLASSES.emerald}`}
+                      >
                         <span className="status-dot" aria-hidden="true" />
                         Active
                       </span>
@@ -411,14 +421,20 @@ export function MembersTable({
                       badges.map((badge) => (
                         <span
                           key={badge.kind}
-                          className={`status-indicator status-${badge.kind}`}
+                          className={`status-pill ${
+                            SEMANTIC_TONE_CLASSES[
+                              getExceptionBadgeTone(badge.kind)
+                            ]
+                          }`}
                         >
                           <span className="status-dot" aria-hidden="true" />
                           {badge.label}
                         </span>
                       ))
                     ) : (
-                      <span className="status-indicator status-dse_incomplete">
+                      <span
+                        className={`status-pill ${SEMANTIC_TONE_CLASSES.slate}`}
+                      >
                         <span className="status-dot" aria-hidden="true" />
                         {mode === 'exceptions' ? 'Needs review' : 'Inactive'}
                       </span>
@@ -427,33 +443,58 @@ export function MembersTable({
                 </td>
 
                 <td>
-                  <span className="tag-mono">{member.dse_status}</span>
+                  <span
+                    className={`status-pill tag-mono ${
+                      SEMANTIC_TONE_CLASSES[getDseStatusTone(member.dse_status)]
+                    }`}
+                  >
+                    <span className="status-dot" aria-hidden="true" />
+                    {member.dse_status}
+                  </span>
                 </td>
 
                 <td>
                   <div className="dues-cell-stack">
-                    <select
-                      aria-label={`Dues status for ${member.name}`}
-                      className="dues-select"
-                      value={member.dues_status}
-                      disabled={isBusy}
-                      onChange={(event) =>
-                        handleDuesChange(
-                          member,
-                          event.target.value as DuesStatus,
-                        )
-                      }
-                    >
-                      {DUES_OPTIONS.map((option) => (
-                        <option key={option} value={option}>
-                          {option}
-                        </option>
-                      ))}
-                    </select>
+                    <div className="dues-source-row">
+                      <select
+                        aria-label={`Dues status for ${member.name}`}
+                        className="dues-select"
+                        value={member.dues_status}
+                        disabled={isBusy}
+                        onChange={(event) =>
+                          handleDuesChange(
+                            member,
+                            event.target.value as DuesStatus,
+                          )
+                        }
+                      >
+                        {DUES_OPTIONS.map((option) => (
+                          <option key={option} value={option}>
+                            {option}
+                          </option>
+                        ))}
+                      </select>
+                      <span
+                        className={`status-pill ${
+                          SEMANTIC_TONE_CLASSES[
+                            getDuesStatusTone(member.dues_status)
+                          ]
+                        }`}
+                      >
+                        <span className="status-dot" aria-hidden="true" />
+                        {member.dues_status}
+                      </span>
+                    </div>
 
                     {member.dues_status === 'paid' && (
                       <div className="dues-source-row">
-                        <span className="tag-dues-source">
+                        <span
+                          className={`status-pill tag-dues-source ${
+                            SEMANTIC_TONE_CLASSES[
+                              getDuesSourceTone(member.dues_source)
+                            ]
+                          }`}
+                        >
                           {getDuesSourceLabel(member.dues_source)}
                         </span>
                         <select
@@ -493,12 +534,14 @@ export function MembersTable({
                   <div className="invite-toggles">
                     {chatChannels.map((channel) => {
                       const invited = member[channel.inviteField];
+                      const toneClass =
+                        SEMANTIC_TONE_CLASSES[getInviteStatusTone(invited)];
                       return (
                         <button
                           key={channel.id}
                           type="button"
                           aria-pressed={invited}
-                          className={`invite-toggle-btn ${
+                          className={`invite-toggle-btn ${toneClass} ${
                             invited ? 'is-invited' : ''
                           }`}
                           disabled={isBusy}
@@ -510,7 +553,23 @@ export function MembersTable({
                             )
                           }
                         >
-                          <span className="status-dot" aria-hidden="true" />
+                          {invited ? (
+                            <svg
+                              width="12"
+                              height="12"
+                              viewBox="0 0 24 24"
+                              fill="none"
+                              stroke="currentColor"
+                              strokeWidth="3"
+                              strokeLinecap="round"
+                              strokeLinejoin="round"
+                              aria-hidden="true"
+                            >
+                              <polyline points="20 6 9 17 4 12" />
+                            </svg>
+                          ) : (
+                            <span className="status-dot" aria-hidden="true" />
+                          )}
                           {channel.label}
                         </button>
                       );

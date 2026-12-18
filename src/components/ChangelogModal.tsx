@@ -1,6 +1,7 @@
 import { useEffect, useMemo, type ReactNode } from 'react';
 import changelogRaw from '../../CHANGELOG.md?raw';
 import { parseChangelog } from '../lib/changelogParser';
+import { SpotlightCard } from './SpotlightCard';
 
 interface ChangelogModalProps {
   isOpen: boolean;
@@ -56,7 +57,7 @@ export function ChangelogModal({ isOpen, onClose }: ChangelogModalProps) {
         }
       }}
     >
-      <div
+      <SpotlightCard
         className="modal-dialog"
         role="dialog"
         aria-modal="true"
@@ -105,7 +106,7 @@ export function ChangelogModal({ isOpen, onClose }: ChangelogModalProps) {
             </div>
           )}
         </div>
-      </div>
+      </SpotlightCard>
     </div>
   );
 }

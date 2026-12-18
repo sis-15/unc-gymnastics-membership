@@ -1,4 +1,8 @@
 import { useState, type FormEvent } from 'react';
+import {
+  getActiveFlagTone,
+  SEMANTIC_TONE_CLASSES,
+} from '../config/statusStyles';
 import type { StoreItemInput } from '../lib/membershipApi';
 import type { StoreItem, StoreItemCategory } from '../types/database';
 import { ExternalLinkIcon } from './ExternalLinkIcon';
@@ -295,10 +299,10 @@ export function MerchPanel({
                           </label>
                         ) : (
                           <span
-                            className={`status-indicator ${
-                              item.is_active
-                                ? 'status-active'
-                                : 'status-inactive'
+                            className={`status-pill ${
+                              SEMANTIC_TONE_CLASSES[
+                                getActiveFlagTone(item.is_active)
+                              ]
                             }`}
                           >
                             <span className="status-dot" aria-hidden="true" />

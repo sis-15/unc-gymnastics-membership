@@ -3,6 +3,10 @@ import {
   clubLinks,
   formatChatChannelList,
 } from '../config/clubLinks';
+import {
+  OFFICER_GUIDE_STATUS_LEGEND,
+  ROSTER_PRESET_STYLES,
+} from '../config/statusStyles';
 
 interface OfficerGuideDrawerProps {
   onClose: () => void;
@@ -101,38 +105,33 @@ export function OfficerGuideDrawer({ onClose }: OfficerGuideDrawerProps) {
 
             <details className="guide-accordion">
               <summary className="guide-accordion-summary">
-                2. Statuses, Filters &amp; Dues Sources
+                2. Statuses, Filters &amp; Color Legend
               </summary>
               <div className="guide-accordion-body">
-                <ul>
-                  <li>
-                    <strong>Cleared:</strong> DSE is{' '}
-                    <code>Approved-Active</code> and dues are <code>paid</code>{' '}
-                    or <code>exempt</code>.
-                  </li>
-                  <li>
-                    <strong>Needs Dues:</strong> DSE is{' '}
-                    <code>Approved-Active</code>, dues are <code>unpaid</code>.
-                  </li>
-                  <li>
-                    <strong>Needs DSE:</strong> Dues are <code>paid</code> or{' '}
-                    <code>exempt</code>, DSE is not yet{' '}
-                    <code>Approved-Active</code>.
-                  </li>
-                  <li>
-                    <strong>Needs Invite:</strong> Cleared members missing an
-                    invite in <strong>{activeChannelsLabel}</strong>.
-                  </li>
-                  <li>
-                    <strong>Incomplete:</strong> Neither DSE nor dues cleared.
-                  </li>
-                  <li>
-                    <strong>Dues Sources:</strong> Paid rows track whether
-                    payment came from <strong>DueFlow</strong>,{' '}
-                    <strong>Full Year</strong>, <strong>Exec</strong>, or{' '}
-                    <strong>Manual</strong>.
-                  </li>
+                <ul className="guide-legend-list">
+                  {OFFICER_GUIDE_STATUS_LEGEND.map((item) => (
+                    <li key={item.tone} className="guide-legend-item">
+                      <span className={`status-pill ${item.className}`}>
+                        <span className="status-dot" aria-hidden="true" />
+                        {item.familyLabel}
+                      </span>
+                      <span>{item.meaning}</span>
+                    </li>
+                  ))}
                 </ul>
+                <p className="muted">
+                  Filter presets:{' '}
+                  {(['cleared', 'needs_dues', 'needs_dse', 'needs_invite', 'incomplete'] as const).map(
+                    (presetId, idx) => (
+                      <span key={presetId}>
+                        {idx > 0 ? ' · ' : ''}
+                        <strong>{ROSTER_PRESET_STYLES[presetId].label}</strong>
+                      </span>
+                    ),
+                  )}{' '}
+                  (pending invites apply to{' '}
+                  <strong>{activeChannelsLabel}</strong>).
+                </p>
               </div>
             </details>
 
